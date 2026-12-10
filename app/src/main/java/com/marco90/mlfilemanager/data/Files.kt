@@ -201,7 +201,12 @@ fun openExternal(ctx: Context, f: File, chooser: Boolean = true) {
         .setDataAndType(uriFor(ctx, f), mimeOf(f.name))
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
     try {
-        ctx.startActivity(if (chooser) Intent.createChooser(i, "Apri con").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) else i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        ctx.startActivity(
+            if (chooser) Intent.createChooser(i, "Apri con").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                // MLFileManager ora compare in "Apri con": non lo riproponiamo a se stesso.
+                .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(android.content.ComponentName(ctx.packageName, "com.marco90.mlfilemanager.MainActivity")))
+            else i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
     } catch (_: ActivityNotFoundException) {
         Toast.makeText(ctx, "Nessuna app può aprire questo file", Toast.LENGTH_SHORT).show()
     } catch (e: Exception) {

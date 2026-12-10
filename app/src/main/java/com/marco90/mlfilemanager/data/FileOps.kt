@@ -172,6 +172,42 @@ object FileOps {
         "Salvato in ${dest.parentFile?.name}/${dest.name}"
     }
 
+
+    /** Salva contenuti ricevuti da altre app (Condividi) nella cartella [dest]. */
+    fun saveUris(ctx: Context, uris: List<android.net.Uri>, dest: File) = launchOp(ctx, "Salvataggio") {
+        val app = ctx.applicationContext
+        var done = 0L
+        var count = 0
+        var lastName = ""
+        for (u in uris) {
+            coroutineContext.ensureActive()
+            val name = Incoming.displayNameOf(app, u)
+            val target = uniqueFile(dest, name)
+            lastName = target.name
+            val input = if (u.scheme == "file") u.path?.let { FileInputStream(File(it)) } else app.contentResolver.openInputStream(u)
+            if (input == null) throw IOException("Impossibile leggere $name")
+            try {
+                input.use { ins ->
+                    FileOutputStream(target).use { out ->
+                        ins.pump(out) { r ->
+                            coroutineContext.ensureActive()
+                            done += r
+                            _progress.value = OpProgress("Salvataggio", target.name, done, 0, count + 1, uris.size)
+                        }
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                target.delete()
+                throw e
+            }
+            touch(target)
+            count++
+        }
+        // Le copie temporarie (testo condiviso, file aperti) non servono più.
+        uris.forEach { u -> if (u.scheme == "file") u.path?.let { p -> if (p.startsWith(Incoming.cacheRoot(app).absolutePath)) File(p).delete() } }
+        if (count == 1) "Salvato «$lastName» in ${displayName(dest)}" else "Salvati $count file in ${displayName(dest)}"
+    }
+
     private fun measure(files: List<File>): Pair<Long, Int> {
         var b = 0L
         var c = 0

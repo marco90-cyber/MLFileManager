@@ -47,6 +47,9 @@ import com.marco90.mlfilemanager.data.AppLog
 import com.marco90.mlfilemanager.data.Cat
 import com.marco90.mlfilemanager.data.FileItem
 import com.marco90.mlfilemanager.data.FileOps
+import com.marco90.mlfilemanager.data.Incoming
+import com.marco90.mlfilemanager.data.IncomingAction
+import com.marco90.mlfilemanager.data.ROOT
 import com.marco90.mlfilemanager.data.Kind
 import com.marco90.mlfilemanager.data.formatSize
 import com.marco90.mlfilemanager.data.installApk
@@ -77,6 +80,8 @@ sealed interface Screen {
     data class Video(val path: String) : Screen
     data class Audio(val paths: List<String>, val index: Int) : Screen
     data class Text(val path: String) : Screen
+    /** Scelta della cartella dove salvare ciò che arriva da Condividi. */
+    data class SaveTo(val uris: List<String>) : Screen
 }
 
 class Nav(private val stack: MutableList<Screen>) {
@@ -117,6 +122,23 @@ fun AppRoot() {
             val holder = rememberSaveableStateHolder()
             BackHandler(enabled = stack.size > 1) { nav.pop() }
 
+            // "Apri con", Condividi e apri-cartella da altre app.
+            val incoming by Incoming.pending.collectAsStateWithLifecycle()
+            LaunchedEffect(incoming) {
+                val a = incoming ?: return@LaunchedEffect
+                Incoming.consume()
+                nav.home()
+                when (a) {
+                    is IncomingAction.Folder -> nav.openFolder(a.dir)
+                    is IncomingAction.Save -> nav.push(Screen.SaveTo(a.uris))
+                    is IncomingAction.View -> {
+                        val item = FileItem(a.file)
+                        val siblings = if (isUnder(a.file, ROOT)) a.file.parentFile?.listFiles()?.map { FileItem(it) } ?: listOf(item) else listOf(item)
+                        openItem(ctx, nav, item, siblings)
+                    }
+                }
+            }
+
             val key = "${stack.size}:${nav.current.hashCode()}"
             holder.SaveableStateProvider(key) {
                 when (val s = nav.current) {
@@ -137,6 +159,7 @@ fun AppRoot() {
                     is Screen.Video -> VideoPlayerScreen(nav, s.path)
                     is Screen.Audio -> AudioPlayerScreen(nav, s.paths, s.index)
                     is Screen.Text -> TextEditorScreen(nav, s.path)
+                    is Screen.SaveTo -> SaveToScreen(nav, s.uris)
                 }
             }
             ProgressDialog()
