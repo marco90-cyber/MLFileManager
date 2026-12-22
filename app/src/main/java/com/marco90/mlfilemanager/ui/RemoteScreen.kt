@@ -25,12 +25,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CreateNewFolder
@@ -123,6 +125,7 @@ fun DevicesSection(nav: Nav) {
     val all = found + saved.filter { s -> found.none { it.key == s.key } }
     var login by remember { mutableStateOf<RemoteDevice?>(null) }
     var forget by remember { mutableStateOf<RemoteDevice?>(null) }
+    var adding by remember { mutableStateOf(false) }
 
     SectionTitle("Dispositivi in rete")
     Column(Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(24.dp)), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -182,9 +185,9 @@ fun DevicesSection(nav: Nav) {
                 ToneIcon(Icons.Outlined.PhoneAndroid, if (d.online) Tones.teal else Tones.slate, 44.dp, 16.dp, 24.dp)
                 Column(Modifier.weight(1f)) {
                     Text(d.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        color = if (d.online) cs.onSurface else cs.onSurfaceVariant)
+                        color = if (d.online || d.manual) cs.onSurface else cs.onSurfaceVariant)
                     Text(
-                        (if (d.fmPlus) "File Manager+" else "MLFileManager") + " · " +
+                        if (d.manual) "Aggiunto a mano · ${d.host}:${d.port}" else (if (d.fmPlus) "File Manager+" else "MLFileManager") + " · " +
                             (if (d.online) "${d.host}:${d.port}" else "Non trovato ora · ultimo ${d.host}:${d.port}"),
                         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
@@ -192,6 +195,23 @@ fun DevicesSection(nav: Nav) {
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = cs.onSurfaceVariant)
             }
         }
+        Row(
+            Modifier.fillMaxWidth().background(cs.surfaceContainer).clickable { adding = true }.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            ToneIcon(Icons.Outlined.Add, Tones.teal, 44.dp, 16.dp, 24.dp)
+            Column(Modifier.weight(1f)) {
+                Text("Aggiungi dispositivo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
+                Text("Con indirizzo IP e porta, se la ricerca non lo trova", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+        }
+    }
+
+    if (adding) AddDeviceDialog(onDismiss = { adding = false }) { d ->
+        adding = false
+        savedTick++
+        nav.push(Screen.Remote(d))
     }
 
     login?.let { d ->
@@ -260,6 +280,77 @@ fun LoginDialog(d: RemoteDevice, onDismiss: () -> Unit, onOk: () -> Unit) {
                     }
                     busy = false
                     if (err == null) { DeviceStore.remember(ctx, d, l, save); onOk() } else error = err
+                }
+            }) { Text("Collega") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Annulla") } }
+    )
+}
+
+/** Aggiunge un dispositivo scrivendo IP e porta (es. attraverso un modem, dove la ricerca non arriva). */
+@Composable
+private fun AddDeviceDialog(onDismiss: () -> Unit, onOk: (RemoteDevice) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf("") }
+    var host by remember { mutableStateOf("") }
+    var port by remember { mutableStateOf(AppSettings.get(ctx).netPort.toString()) }
+    var user by remember { mutableStateOf("mlapps") }
+    var pass by remember { mutableStateOf("") }
+    var save by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Aggiungi dispositivo") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Sull'altro dispositivo avvia l'Accesso da rete con il Server FTP e copia qui i dati che mostra.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    host, { host = it; error = null }, label = { Text("Indirizzo IP") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    port, { port = it; error = null }, label = { Text("Porta") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(user, { user = it; error = null }, label = { Text("Nome utente") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    pass, { pass = it; error = null }, label = { Text("Password") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(name, { name = it }, label = { Text("Nome (facoltativo)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { save = !save }) {
+                    Checkbox(save, { save = it })
+                    Text("Ricorda la password")
+                }
+                if (busy) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Text("Collegamento…")
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && host.isNotBlank(), onClick = {
+                // Accetta anche l'indirizzo incollato per intero: ftp://192.168.1.2:2121
+                val raw = host.trim().removePrefix("ftp://").trimEnd('/')
+                val h = raw.substringBefore(':')
+                val p = (if (':' in raw) raw.substringAfter(':') else port.trim()).toIntOrNull()?.takeIf { it in 1..65535 }
+                if (p == null) { error = "Porta non valida"; return@TextButton }
+                val d = RemoteDevice(name.trim().ifEmpty { h }, h, p, manual = true)
+                val l = RemoteLogin(user.trim(), pass)
+                busy = true; error = null
+                scope.launch {
+                    val err = withContext(Dispatchers.IO) {
+                        try { RemoteFtp.safeClose(RemoteFtp.connect(d, l)); null } catch (e: Exception) { e.message ?: "Collegamento non riuscito" }
+                    }
+                    busy = false
+                    if (err == null) { DeviceStore.remember(ctx, d, l, save); onOk(d) } else error = err
                 }
             }) { Text("Collega") }
         },

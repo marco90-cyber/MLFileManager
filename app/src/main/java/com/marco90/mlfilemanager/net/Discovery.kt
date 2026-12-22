@@ -20,8 +20,10 @@ data class RemoteDevice(
     val fmPlus: Boolean = false,
     /** true se trovato ora sulla rete. */
     val online: Boolean = true,
+    /** true = aggiunto a mano con IP e porta. */
+    val manual: Boolean = false,
 ) {
-    val key: String get() = (if (fmPlus) "fm+:" else "ml:") + name
+    val key: String get() = if (manual) "man:$host:$port" else (if (fmPlus) "fm+:" else "ml:") + name
 }
 
 /**

@@ -53,7 +53,7 @@ object DeviceStore {
     fun saved(ctx: Context): List<Saved> = prefs(ctx).all.mapNotNull { (_, v) ->
         try {
             val o = JSONObject(v as String)
-            val d = RemoteDevice(o.getString("name"), o.getString("host"), o.getInt("port"), o.optBoolean("fm"), online = false)
+            val d = RemoteDevice(o.getString("name"), o.getString("host"), o.getInt("port"), o.optBoolean("fm"), online = false, manual = o.optBoolean("manual"))
             val login = if (o.has("user")) RemoteLogin(o.getString("user"), o.optString("pass")) else null
             Saved(d, login)
         } catch (_: Exception) { null }
@@ -64,7 +64,7 @@ object DeviceStore {
 
     fun remember(ctx: Context, d: RemoteDevice, login: RemoteLogin, persist: Boolean) {
         synchronized(session) { session[d.key] = login }
-        val o = JSONObject().put("name", d.name).put("host", d.host).put("port", d.port).put("fm", d.fmPlus)
+        val o = JSONObject().put("name", d.name).put("host", d.host).put("port", d.port).put("fm", d.fmPlus).put("manual", d.manual)
         if (persist) o.put("user", login.user).put("pass", login.password)
         prefs(ctx).edit().putString(d.key, o.toString()).apply()
     }
