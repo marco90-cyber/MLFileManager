@@ -53,6 +53,9 @@ object Net {
         MediaScannerConnection.scanFile(c, arrayOf(f.absolutePath), null, null)
     }
 
+    /** Interfaccia del tethering USB: il nome cambia da telefono a telefono. */
+    private fun isUsb(n: String) = n.startsWith("rndis") || n.startsWith("ncm") || n.startsWith("usb")
+
     /** Indirizzi IPv4 della rete locale: (nome interfaccia, indirizzo). Prima il Wi-Fi, poi l'hotspot. */
     fun addresses(): List<Pair<String, String>> {
         val out = ArrayList<Pair<String, String>>()
@@ -68,7 +71,9 @@ object Net {
             when {
                 n.startsWith("wlan0") -> 0
                 n.startsWith("wlan") || n.startsWith("ap") || n.startsWith("swlan") -> 1
-                n.startsWith("rndis") || n.startsWith("eth") -> 2
+                isUsb(n) || n.startsWith("eth") -> 2
+                // Rete mobile: sempre per ultima, i dispositivi vicini non la raggiungono.
+                n.startsWith("rmnet") || n.startsWith("ccmni") -> 4
                 else -> 3
             }
         }
@@ -83,7 +88,7 @@ object Net {
         return when {
             wifi -> "Wi-Fi connesso"
             names.any { it.startsWith("ap") || it.startsWith("swlan") || (it.startsWith("wlan") && it != "wlan0") } -> "Hotspot attivo"
-            names.any { it.startsWith("rndis") } -> "Tethering USB attivo"
+            names.any { isUsb(it) } -> "Tethering USB attivo"
             names.isNotEmpty() -> "Rete locale disponibile"
             else -> "Wi-Fi non connesso"
         }
