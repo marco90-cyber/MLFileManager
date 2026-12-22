@@ -84,6 +84,7 @@ fun NetworkScreen(nav: Nav) {
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(3000); tick++ } }
     val label = remember(tick, st.running) { Net.networkLabel(ctx) }
+    val usb = remember(tick, st.running) { Net.usbAddress() }
 
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { Net.start(ctx) }
     fun start() {
@@ -136,6 +137,11 @@ fun NetworkScreen(nav: Nav) {
                 if (st.running) {
                     st.ftpUrl?.let { Address("FTP", it) }
                     st.httpUrl?.let { Address("BROWSER", it) }
+                    // Indirizzo del tethering USB: segue il cavo anche se si collega a servizio già avviato.
+                    usb?.let { ip ->
+                        st.ftpUrl?.let { Address("USB FTP", "ftp://$ip:${it.substringAfterLast(':')}") }
+                        st.httpUrl?.let { Address("USB WEB", "http://$ip:${it.substringAfterLast(':')}") }
+                    }
                     Credential("Nome utente", st.user)
                     Credential("Password", st.password)
                     Text(
@@ -144,7 +150,7 @@ fun NetworkScreen(nav: Nav) {
                     )
                 } else {
                     Text(
-                        "Avvia il servizio per accedere ai file da un altro dispositivo sulla stessa rete Wi-Fi o sull'hotspot del telefono.",
+                        "Avvia il servizio per accedere ai file da un altro dispositivo sulla stessa rete Wi-Fi, sull'hotspot o col tethering USB del telefono.",
                         style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant
                     )
                 }

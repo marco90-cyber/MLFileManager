@@ -56,6 +56,9 @@ object Net {
     /** Interfaccia del tethering USB: il nome cambia da telefono a telefono. */
     private fun isUsb(n: String) = n.startsWith("rndis") || n.startsWith("ncm") || n.startsWith("usb")
 
+    /** IP del telefono sul tethering USB, se attivo. */
+    fun usbAddress(): String? = addresses().firstOrNull { isUsb(it.first) }?.second
+
     /** Indirizzi IPv4 della rete locale: (nome interfaccia, indirizzo). Prima il Wi-Fi, poi l'hotspot. */
     fun addresses(): List<Pair<String, String>> {
         val out = ArrayList<Pair<String, String>>()
