@@ -1,14 +1,23 @@
 package com.marco90.mlfilemanager.net
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import android.provider.Settings
 import com.marco90.mlfilemanager.data.AppLog
+import com.marco90.mlfilemanager.data.AppSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import kotlin.concurrent.thread
 
 /** Un dispositivo trovato sulla rete (o salvato). */
 data class RemoteDevice(
@@ -49,12 +58,17 @@ object Discovery {
         Settings.Global.getString(ctx.contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() }
             ?: "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
 
+    /** Nome del telefono da mettere nel saluto FTP, per chi lo trova senza mDNS. */
+    @Volatile var bannerName: String = ""
+        private set
+
     // ---------- Annuncio (lato server) ----------
 
     private var regListener: NsdManager.RegistrationListener? = null
 
     fun register(ctx: Context, port: Int) {
         unregister(ctx)
+        bannerName = deviceName(ctx)
         val nsd = ctx.getSystemService(NsdManager::class.java) ?: return
         val info = NsdServiceInfo().apply {
             serviceName = deviceName(ctx)
@@ -101,6 +115,7 @@ object Discovery {
         synchronized(found) { found.clear() }
         publish()
         _searching.value = true
+        startModemScan(ctx.applicationContext)
         for ((type, fm) in listOf(TYPE_ML to false, TYPE_FMPLUS to true)) {
             val l = object : NsdManager.DiscoveryListener {
                 override fun onDiscoveryStarted(t: String) {}
@@ -128,12 +143,88 @@ object Discovery {
     fun stop() {
         users = (users - 1).coerceAtLeast(0)
         if (users > 0) return
+        scanner?.interrupt()
+        scanner = null
         val nsd = nsdRef ?: return
         listeners.forEach { try { nsd.stopServiceDiscovery(it) } catch (_: Exception) { } }
         listeners.clear()
         synchronized(pending) { pending.clear() }
         _searching.value = false
     }
+
+    // ---------- Ricerca oltre il modem (es. telefono in tethering USB su un Fritzbox) ----------
+    // L'mDNS non attraversa il router: si chiede al router (UPnP) il suo indirizzo esterno
+    // e si cerca il server FTP di MLFileManager in quella rete.
+
+    private var scanner: Thread? = null
+
+    private fun startModemScan(ctx: Context) {
+        val port = AppSettings.get(ctx).netPort
+        scanner = thread(isDaemon = true) {
+            try {
+                while (true) {
+                    scanBehindModem(ctx, port)
+                    Thread.sleep(10_000)
+                }
+            } catch (_: InterruptedException) { }
+        }
+    }
+
+    private fun scanBehindModem(ctx: Context, port: Int) {
+        val external = routerExternalIp(ctx) ?: return
+        val prefix = external.substringBeforeLast('.')
+        val pool = Executors.newFixedThreadPool(48)
+        val results = try {
+            pool.invokeAll((1..254).map { "$prefix.$it" }.filter { it != external }.map { ip ->
+                Callable { probe(ip, port) }
+            }).mapNotNull { try { it.get() } catch (_: ExecutionException) { null } }
+        } finally { pool.shutdownNow() }
+        synchronized(found) {
+            results.forEach { found[it.key] = it }
+        }
+        if (results.isNotEmpty()) publish()
+    }
+
+    /** Indirizzo esterno del router, solo se è privato (quindi un'altra rete locale dietro di lui). */
+    private fun routerExternalIp(ctx: Context): String? = try {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java)
+        val gateway = cm.getLinkProperties(cm.activeNetwork)?.routes
+            ?.firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }?.gateway?.hostAddress
+        if (gateway == null) null else Socket().use { s ->
+            s.connect(InetSocketAddress(gateway, 49000), 1500)
+            s.soTimeout = 2500
+            val body = "<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
+                "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body>" +
+                "<u:GetExternalIPAddress xmlns:u=\"urn:schemas-upnp-org:service:WANIPConnection:1\"/></s:Body></s:Envelope>"
+            val request = "POST /igdupnp/control/WANIPConn1 HTTP/1.1\r\nHost: $gateway:49000\r\n" +
+                "Content-Type: text/xml; charset=\"utf-8\"\r\n" +
+                "SOAPAction: \"urn:schemas-upnp-org:service:WANIPConnection:1#GetExternalIPAddress\"\r\n" +
+                "Content-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body"
+            s.getOutputStream().write(request.toByteArray())
+            s.getOutputStream().flush()
+            val reply = StringBuilder()
+            val reader = s.getInputStream().bufferedReader()
+            val buf = CharArray(1024)
+            while (reply.length < 16_000 && "</NewExternalIPAddress>" !in reply) {
+                val n = reader.read(buf)
+                if (n < 0) break
+                reply.appendRange(buf, 0, n)
+            }
+            Regex("<NewExternalIPAddress>([0-9.]+)</NewExternalIPAddress>").find(reply)?.groupValues?.get(1)
+                ?.takeIf { InetAddress.getByName(it).isSiteLocalAddress }
+        }
+    } catch (_: Exception) { null }
+
+    /** Un server FTP di MLFileManager risponde a questo indirizzo? */
+    private fun probe(ip: String, port: Int): RemoteDevice? = try {
+        Socket().use { s ->
+            s.connect(InetSocketAddress(ip, port), 700)
+            s.soTimeout = 1500
+            val hello = s.getInputStream().bufferedReader().readLine().orEmpty()
+            if (!hello.startsWith("220 MLFileManager")) null
+            else RemoteDevice(hello.substringAfter('|', "").trim().ifEmpty { "Telefono $ip" }, ip, port)
+        }
+    } catch (_: Exception) { null }
 
     private fun publish() {
         _devices.value = synchronized(found) { found.values.sortedBy { it.name.lowercase() } }

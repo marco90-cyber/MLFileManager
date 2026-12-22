@@ -85,7 +85,7 @@ class FtpServer(
             onClients(clients.incrementAndGet())
             try {
                 ctrl.soTimeout = 15 * 60 * 1000
-                reply("220 MLFileManager FTP ready")
+                reply("220 MLFileManager FTP ready|${Discovery.bannerName}")
                 while (running) {
                     val line = reader.readLine() ?: break
                     val cmd = line.substringBefore(' ').uppercase(Locale.ROOT)
