@@ -54,13 +54,35 @@ object RemoteClip {
 object DeviceStore {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("devices", Context.MODE_PRIVATE)
     private val session = HashMap<String, RemoteLogin>()
+    /** Indirizzi Tailscale comunicati dai server in questa sessione. */
+    private val learned = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** Secondo indirizzo del dispositivo ("" se non c'è). */
+    fun alt(d: RemoteDevice): String =
+        learned[d.key] ?: Jobs.app?.let { ctx -> saved(ctx).firstOrNull { it.device.key == d.key }?.device?.alt }?.ifEmpty { null } ?: d.alt
+
+    /** Cambia a mano il secondo indirizzo di un server salvato ("" lo toglie). */
+    fun setAlt(ctx: Context, key: String, alt: String) {
+        if (alt.isEmpty()) learned.remove(key) else learned[key] = alt
+        val o = try { JSONObject(prefs(ctx).getString(key, null) ?: return) } catch (_: Exception) { return }
+        prefs(ctx).edit().putString(key, o.put("alt", alt).toString()).apply()
+    }
+
+    /** Il server ha detto il suo IP Tailscale: si ricorda, senza toccare un nome scritto a mano. */
+    fun learnAlt(d: RemoteDevice, ip: String) {
+        if (ip == d.host) return
+        val now = alt(d)
+        if (now.isNotEmpty() && !Tailscale.isTailscaleIp(now)) return
+        learned[d.key] = ip
+        Jobs.app?.let { setAlt(it, d.key, ip) }
+    }
 
     data class Saved(val device: RemoteDevice, val login: RemoteLogin?)
 
     fun saved(ctx: Context): List<Saved> = prefs(ctx).all.mapNotNull { (_, v) ->
         try {
             val o = JSONObject(v as String)
-            val d = RemoteDevice(o.getString("name"), o.getString("host"), o.getInt("port"), o.optBoolean("fm"), online = false, manual = o.optBoolean("manual"))
+            val d = RemoteDevice(o.getString("name"), o.getString("host"), o.getInt("port"), o.optBoolean("fm"), online = false, manual = o.optBoolean("manual"), alt = o.optString("alt"))
             val login = if (o.has("user")) RemoteLogin(o.getString("user"), o.optString("pass")) else null
             Saved(d, login)
         } catch (_: Exception) { null }
@@ -71,13 +93,14 @@ object DeviceStore {
 
     fun remember(ctx: Context, d: RemoteDevice, login: RemoteLogin, persist: Boolean) {
         synchronized(session) { session[d.key] = login }
-        val o = JSONObject().put("name", d.name).put("host", d.host).put("port", d.port).put("fm", d.fmPlus).put("manual", d.manual)
+        val o = JSONObject().put("name", d.name).put("host", d.host).put("port", d.port).put("fm", d.fmPlus).put("manual", d.manual).put("alt", alt(d))
         if (persist) o.put("user", login.user).put("pass", login.password)
         prefs(ctx).edit().putString(d.key, o.toString()).apply()
     }
 
     fun forget(ctx: Context, d: RemoteDevice) {
         synchronized(session) { session.remove(d.key) }
+        learned.remove(d.key)
         prefs(ctx).edit().remove(d.key).apply()
     }
 }
@@ -85,23 +108,52 @@ object DeviceStore {
 /** Collegamento FTP verso un altro dispositivo. */
 object RemoteFtp {
 
+    /**
+     * Si collega al dispositivo: prima con l'indirizzo locale, poi (fuori casa) con quello Tailscale.
+     */
     fun connect(d: RemoteDevice, login: RemoteLogin): FTPClient {
+        val alt = DeviceStore.alt(d).takeIf { it.isNotEmpty() && it != d.host }
+            ?: return open(d, d.host, login, 8000, check = false)
+        val local = try {
+            // Fuori casa lo stesso IP può essere di un altro apparecchio: la password va solo a un server MLFileManager
+            return open(d, d.host, login, 3000, check = !d.fmPlus)
+        } catch (e: IOException) { e }
+        return try {
+            open(d, alt, login, 10_000, check = false)
+        } catch (e: LoginException) {
+            throw e
+        } catch (e: IOException) {
+            if (local is LoginException) throw local
+            throw IOException("${d.name} non risponde, né in rete locale né con Tailscale. Controlla che Tailscale sia attivo su entrambi.")
+        }
+    }
+
+    private fun open(d: RemoteDevice, host: String, login: RemoteLogin, timeout: Int, check: Boolean): FTPClient {
         val c = FTPClient()
         c.controlEncoding = "UTF-8"
-        c.connectTimeout = 8000
+        c.connectTimeout = timeout
+        c.defaultTimeout = timeout
         c.setDataTimeout(Duration.ofSeconds(30))
         try {
-            c.connect(d.host, d.port)
+            c.connect(host, d.port)
         } catch (e: IOException) {
             throw IOException("${d.name} non risponde. Controlla che sia sulla stessa rete e che il servizio sia attivo.")
         }
-        if (!FTPReply.isPositiveCompletion(c.replyCode)) { safeClose(c); throw IOException("${d.name} ha rifiutato la connessione") }
+        if (!FTPReply.isPositiveCompletion(c.replyCode) || (check && !c.replyString.startsWith("220 MLFileManager"))) {
+            safeClose(c); throw IOException("${d.name} ha rifiutato la connessione")
+        }
+        c.soTimeout = 30000
         try { c.sendCommand("OPTS UTF8 ON") } catch (_: Exception) { }
         val user = login.user.ifBlank { "anonymous" }
         if (!c.login(user, login.password)) { safeClose(c); throw LoginException("Nome utente o password errati") }
-        c.soTimeout = 30000
         c.enterLocalPassiveMode()
         c.setFileType(FTP.BINARY_FILE_TYPE)
+        if (!d.fmPlus) try {
+            if (c.sendCommand("SITE", "TAILSCALE") == 200) {
+                val ip = c.replyString.trim().substringAfter(' ').trim()
+                if (Tailscale.isTailscaleIp(ip)) DeviceStore.learnAlt(d, ip)
+            }
+        } catch (_: Exception) { }
         return c
     }
 

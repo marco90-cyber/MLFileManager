@@ -12,6 +12,8 @@ import com.marco90.mlfilemanager.data.Volume
 import com.marco90.mlfilemanager.data.Volumes
 import com.marco90.mlfilemanager.net.DeviceStore
 import com.marco90.mlfilemanager.net.Pending
+import com.marco90.mlfilemanager.net.Tailscale
+import androidx.compose.material3.OutlinedTextField
 import com.marco90.mlfilemanager.net.RemoteOps
 import com.marco90.mlfilemanager.net.RemoteDevice
 import kotlinx.coroutines.delay
@@ -261,17 +263,26 @@ private fun SavedServers(nav: Nav) {
     val servers = remember(version) { DeviceStore.saved(ctx).map { it.device }.sortedBy { it.name.lowercase() } }
     var forget by remember { mutableStateOf<RemoteDevice?>(null) }
     if (servers.isEmpty()) return
-    val online by produceState(emptyMap<String, Boolean>(), servers) {
+    var tailscale by remember { mutableStateOf(Tailscale.address()) }
+    // 0 = non risponde, 1 = in rete locale, 2 = via Tailscale
+    val online by produceState(emptyMap<String, Int>(), servers) {
         while (true) {
             value = withContext(Dispatchers.IO) {
                 coroutineScope {
                     servers.map { d ->
                         async {
-                            d.key to try { Socket().use { it.connect(InetSocketAddress(d.host, d.port), 1500) }; true } catch (_: Exception) { false }
+                            fun answers(host: String, ms: Int) =
+                                try { Socket().use { it.connect(InetSocketAddress(host, d.port), ms) }; true } catch (_: Exception) { false }
+                            d.key to when {
+                                answers(d.host, 1500) -> 1
+                                d.alt.isNotEmpty() && answers(d.alt, 3000) -> 2
+                                else -> 0
+                            }
                         }
                     }.map { it.await() }.toMap()
                 }
             }
+            tailscale = Tailscale.address()
             delay(8000)
         }
     }
@@ -286,11 +297,11 @@ private fun SavedServers(nav: Nav) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                ToneIcon(Icons.Outlined.Devices, if (up == true) Tones.teal else Tones.slate, 44.dp, 16.dp, 24.dp)
+                ToneIcon(Icons.Outlined.Devices, if (up != null && up > 0) Tones.teal else Tones.slate, 44.dp, 16.dp, 24.dp)
                 Column(Modifier.weight(1f)) {
                     Text(d.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        (when (up) { true -> "Collegabile"; false -> "Non raggiungibile"; null -> "Controllo…" }) + " · ${d.host}:${d.port}",
+                        (when (up) { 1 -> "Collegabile"; 2 -> "Collegabile con Tailscale"; 0 -> "Non raggiungibile"; else -> "Controllo…" }) + " · ${if (up == 2) d.alt else d.host}:${d.port}",
                         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -298,13 +309,27 @@ private fun SavedServers(nav: Nav) {
             }
         }
     }
+    if (tailscale == null && servers.any { it.alt.isNotEmpty() && online[it.key] == 0 }) {
+        TailscaleCard(null, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
+    }
     forget?.let { d ->
+        var alt by remember(d.key) { mutableStateOf(d.alt) }
         AlertDialog(
             onDismissRequest = { forget = null },
             title = { Text(d.name) },
-            text = { Text("Dimenticare questo server e la password salvata?") },
-            confirmButton = { TextButton(onClick = { DeviceStore.forget(ctx, d); forget = null; version++ }) { Text("Dimentica") } },
-            dismissButton = { TextButton(onClick = { forget = null }) { Text("Annulla") } }
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Indirizzo locale: ${d.host}:${d.port}", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(alt, { alt = it }, label = { Text("Indirizzo Tailscale (fuori casa)") }, singleLine = true)
+                }
+            },
+            confirmButton = { TextButton(onClick = { DeviceStore.setAlt(ctx, d.key, alt.trim()); forget = null; version++ }) { Text("Salva") } },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { DeviceStore.forget(ctx, d); forget = null; version++ }) { Text("Dimentica") }
+                    TextButton(onClick = { forget = null }) { Text("Annulla") }
+                }
+            }
         )
     }
 }

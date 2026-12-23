@@ -31,6 +31,8 @@ data class RemoteDevice(
     val online: Boolean = true,
     /** true = aggiunto a mano con IP e porta. */
     val manual: Boolean = false,
+    /** Secondo indirizzo (Tailscale), usato quando quello locale non risponde. */
+    val alt: String = "",
 ) {
     val key: String get() = if (manual) "man:$host:$port" else (if (fmPlus) "fm+:" else "ml:") + name
 }

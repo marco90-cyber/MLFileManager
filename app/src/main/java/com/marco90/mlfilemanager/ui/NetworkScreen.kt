@@ -73,6 +73,7 @@ import com.marco.mltheme.MLGroup
 import com.marco.mltheme.MLSwitchRow
 import com.marco90.mlfilemanager.data.AppSettings
 import com.marco90.mlfilemanager.net.Net
+import com.marco90.mlfilemanager.net.Tailscale
 import kotlinx.coroutines.delay
 
 @Composable
@@ -85,6 +86,7 @@ fun NetworkScreen(nav: Nav) {
     LaunchedEffect(Unit) { while (true) { delay(3000); tick++ } }
     val label = remember(tick, st.running) { Net.networkLabel(ctx) }
     val usb = remember(tick, st.running) { Net.usbAddress() }
+    val tailscale = remember(tick, st.running) { Tailscale.address() }
 
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { Net.start(ctx) }
     fun start() {
@@ -138,6 +140,11 @@ fun NetworkScreen(nav: Nav) {
                     st.ftpUrl?.let { Address("FTP", it) }
                     st.httpUrl?.let { Address("BROWSER", it) }
                     // Indirizzo del tethering USB: segue il cavo anche se si collega a servizio già avviato.
+                    // Fuori casa: questi funzionano da ogni dispositivo con lo stesso account Tailscale
+                    tailscale?.let { ip ->
+                        st.ftpUrl?.let { Address("TAILSCALE FTP", "ftp://$ip:${it.substringAfterLast(':')}") }
+                        st.httpUrl?.let { Address("TAILSCALE WEB", "http://$ip:${it.substringAfterLast(':')}") }
+                    }
                     usb?.let { ip ->
                         st.ftpUrl?.let { Address("USB FTP", "ftp://$ip:${it.substringAfterLast(':')}") }
                         st.httpUrl?.let { Address("USB WEB", "http://$ip:${it.substringAfterLast(':')}") }
@@ -178,6 +185,7 @@ fun NetworkScreen(nav: Nav) {
                     MLSwitchRow("Sola lettura", "Gli altri possono solo scaricare", s.netReadOnly, icon = Icons.Outlined.Lock) { if (editable) s.netReadOnly = it }
                 }
             }
+            TailscaleCard(tailscale, Modifier.padding(horizontal = 16.dp))
             MLGroup("Server sempre attivo") {
                 MLSwitchRow("Riavvia all'accensione", "Se era acceso, riparte da solo", s.netAutoStart, icon = Icons.Outlined.Devices) { s.netAutoStart = it }
             }
@@ -304,6 +312,30 @@ internal fun TransfersCard(binary: Boolean, onlyActive: Boolean = false) {
                     Text(com.marco90.mlfilemanager.net.Transfers.summary(t, binary), style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = .85f))
                 }
             }
+        }
+    }
+}
+
+/** Stato di Tailscale (uso fuori casa) con il tasto per aprirlo. */
+@Composable
+fun TailscaleCard(address: String?, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val installed = remember(address) { Tailscale.installed(ctx) }
+    Column(
+        modifier.fillMaxWidth().background(cs.surfaceContainer, androidx.compose.foundation.shape.RoundedCornerShape(24.dp)).padding(16.dp)
+    ) {
+        Text(if (address != null) "Tailscale attivo" else "Tailscale non attivo", style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+        Text(
+            when {
+                address != null -> "Fuori casa sei raggiungibile come $address"
+                installed -> "Attivalo per usare il server anche fuori casa"
+                else -> "Installalo per usare il server anche fuori casa"
+            },
+            style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+        )
+        androidx.compose.material3.TextButton(onClick = { Tailscale.open(ctx) }) {
+            Text(if (installed) "Apri Tailscale" else "Installa Tailscale")
         }
     }
 }

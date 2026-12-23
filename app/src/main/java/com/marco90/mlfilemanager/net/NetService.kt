@@ -290,6 +290,10 @@ class NetService : Service() {
         st.ftpUrl?.let { add("FTP: $it") }
         st.httpUrl?.let { add("Browser: $it") }
         Net.usbAddress()?.let { add("USB: $it") }
+        Tailscale.address()?.let { ip ->
+            st.ftpUrl?.let { add("Tailscale: ftp://$ip:${it.substringAfterLast(':')}") }
+            st.httpUrl?.let { add("Tailscale: http://$ip:${it.substringAfterLast(':')}") }
+        }
         add("Utente: ${st.user} · Password: ${st.password}")
     }.joinToString("\n")
 

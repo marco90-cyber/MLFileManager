@@ -265,7 +265,11 @@ class FtpServer(
                     if (from != null && to != null && from.renameTo(to)) { Net.scan(from); Net.scan(to); reply("250 Rename successful") } else reply("550 Rename failed")
                 }
                 "ABOR" -> reply("226 OK")
-                "SITE", "ALLO" -> reply("202 Command not implemented, superfluous")
+                "SITE" -> {
+                    val ip = if (arg.equals("TAILSCALE", ignoreCase = true)) Tailscale.address() else null
+                    if (ip != null) reply("200 $ip") else reply("202 Command not implemented, superfluous")
+                }
+                "ALLO" -> reply("202 Command not implemented, superfluous")
                 else -> reply("502 Command not implemented")
             }
             return true
