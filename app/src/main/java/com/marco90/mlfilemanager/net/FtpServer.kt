@@ -1,8 +1,6 @@
 package com.marco90.mlfilemanager.net
 
 import com.marco90.mlfilemanager.data.COPY_BUFFER
-import com.marco90.mlfilemanager.data.resolveInside
-import com.marco90.mlfilemanager.data.virtualPath
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.File
@@ -42,7 +40,7 @@ class FtpServer(
     private val pool = Executors.newCachedThreadPool()
     @Volatile private var running = false
     private val clients = AtomicInteger(0)
-    private val rootCanon = root.canonicalPath
+    private val fs = ShareFs(root)
 
     fun start() {
         val s = ServerSocket()
@@ -166,13 +164,13 @@ class FtpServer(
                     val path = arg.split(' ').filterNot { it.startsWith("-") }.joinToString(" ")
                     val dir = if (path.isBlank()) resolve(".") else resolve(path)
                     if (dir == null || !dir.exists()) { reply("550 File not found"); return true }
-                    val files = if (dir.isDirectory) (dir.listFiles() ?: emptyArray()).filter { showHidden || !it.name.startsWith(".") } else listOf(dir)
+                    val files = if (dir.isDirectory) fs.list(dir, showHidden) else listOf(dir.name to dir)
                     val text = buildString {
-                        for (f in files) {
+                        for ((name, f) in files) {
                             when (cmd) {
-                                "NLST" -> append(f.name)
-                                "MLSD" -> append(facts(f)).append(' ').append(f.name)
-                                else -> append(lsLine(f))
+                                "NLST" -> append(name)
+                                "MLSD" -> append(facts(f)).append(' ').append(name)
+                                else -> append(lsLine(name, f))
                             }
                             append("\r\n")
                         }
@@ -253,12 +251,12 @@ class FtpServer(
                 "RMD", "XRMD" -> {
                     if (readOnly) { reply("550 Permission denied (read-only)"); return true }
                     val f = resolve(arg)
-                    if (f != null && f.isDirectory && f.deleteRecursively()) { Net.scan(f); reply("250 Remove directory operation successful") } else reply("550 Delete operation failed")
+                    if (f != null && f.isDirectory && !fs.isRoot(f) && f.deleteRecursively()) { Net.scan(f); reply("250 Remove directory operation successful") } else reply("550 Delete operation failed")
                 }
                 "RNFR" -> {
                     if (readOnly) { reply("550 Permission denied (read-only)"); return true }
                     val f = resolve(arg)
-                    if (f != null && f.exists()) { renameFrom = f; reply("350 Ready for RNTO") } else reply("550 File not found")
+                    if (f != null && f.exists() && !fs.isRoot(f)) { renameFrom = f; reply("350 Ready for RNTO") } else reply("550 File not found")
                 }
                 "RNTO" -> {
                     val from = renameFrom
@@ -296,9 +294,9 @@ class FtpServer(
 
         /** Da percorso FTP a file reale, senza poter uscire dalla radice. */
         private fun resolve(arg: String): File? =
-            resolveInside(root, rootCanon, if (arg.startsWith("/")) arg else "$cwd/$arg")
+            fs.resolve(if (arg.startsWith("/")) arg else "$cwd/$arg")
 
-        private fun virtual(f: File): String = virtualPath(root, f)
+        private fun virtual(f: File): String = fs.virtual(f)
     }
 
     /** SimpleDateFormat non è thread-safe: uno per thread (ogni client FTP ha il suo). */
@@ -313,12 +311,12 @@ class FtpServer(
     private fun facts(f: File): String =
         "type=${if (f.isDirectory) "dir" else "file"};size=${if (f.isDirectory) 0 else f.length()};modify=${stamp(f.lastModified())};"
 
-    private fun lsLine(f: File): String {
+    private fun lsLine(name: String, f: File): String {
         val perm = if (f.isDirectory) "drwxr-xr-x" else "-rw-r--r--"
         val sixMonths = 180L * 24 * 3600 * 1000
         val recent = System.currentTimeMillis() - f.lastModified() < sixMonths
         val date = (if (recent) lsRecentFmt else lsOldFmt).get()!!.format(Date(f.lastModified()))
         val size = if (f.isDirectory) 4096 else f.length()
-        return String.format(Locale.US, "%s 1 ml ml %13d %s %s", perm, size, date, f.name)
+        return String.format(Locale.US, "%s 1 ml ml %13d %s %s", perm, size, date, name)
     }
 }

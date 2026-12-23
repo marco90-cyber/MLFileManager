@@ -24,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,6 +43,9 @@ import com.marco90.mlfilemanager.data.FileItem
 import com.marco90.mlfilemanager.data.FileOps
 import com.marco90.mlfilemanager.data.Incoming
 import com.marco90.mlfilemanager.data.ROOT
+import com.marco90.mlfilemanager.data.Volumes
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import com.marco90.mlfilemanager.data.displayName
 import com.marco90.mlfilemanager.data.listFolder
 import java.io.File
@@ -67,7 +71,7 @@ fun SaveToScreen(nav: Nav, uris: List<String>) {
     }
     BackHandler {
         val parent = dir.parentFile
-        if (path != start && parent != null && dir.absolutePath != ROOT.absolutePath) path = parent.absolutePath else cancel()
+        if (path != start && parent != null && Volumes.all().none { it.dir.absolutePath == dir.absolutePath }) path = parent.absolutePath else cancel()
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
@@ -91,8 +95,15 @@ fun SaveToScreen(nav: Nav, uris: List<String>) {
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
             maxLines = 1, overflow = TextOverflow.Ellipsis
         )
+        val volumes = remember(changed) { Volumes.all() }
+        if (volumes.size > 1) Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            volumes.forEach { v -> TextButton(onClick = { path = v.dir.absolutePath }) { Text(v.name) } }
+        }
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-            if (dir.absolutePath != ROOT.absolutePath && dir.parentFile != null) {
+            if (Volumes.all().none { it.dir.absolutePath == dir.absolutePath } && dir.parentFile != null) {
                 item("up") {
                     FolderRow("Cartella superiore", Icons.Outlined.ArrowUpward) { path = dir.parentFile!!.absolutePath }
                 }

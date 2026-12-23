@@ -34,6 +34,9 @@ class AppSettings private constructor(ctx: Context) {
     // FTP e browser sono alternativi: si sceglie uno dei due
     var netFtp by bool("net_ftp", true)
     var netHttp by bool("net_http_only", false)
+    /** Server sempre attivo: riparte all'accensione se era acceso. */
+    var netAutoStart by bool("net_auto_start", false)
+    var netDesired by bool("net_desired", false)
     var discoverDevices by bool("discover_devices", false)
 
     private fun bool(key: String, def: Boolean) = Pref(p.getBoolean(key, def)) { p.edit().putBoolean(key, it).apply() }

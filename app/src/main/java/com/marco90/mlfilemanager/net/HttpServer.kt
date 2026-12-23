@@ -5,9 +5,7 @@ import com.marco90.mlfilemanager.data.COPY_BUFFER
 import com.marco90.mlfilemanager.data.formatSize
 import com.marco90.mlfilemanager.data.invalidName
 import com.marco90.mlfilemanager.data.mimeOf
-import com.marco90.mlfilemanager.data.resolveInside
 import com.marco90.mlfilemanager.data.uniqueFile
-import com.marco90.mlfilemanager.data.virtualPath
 import fi.iki.elonen.NanoHTTPD
 import java.io.File
 import java.io.FileInputStream
@@ -26,7 +24,15 @@ class HttpServer(
     private val readOnly: Boolean,
 ) : NanoHTTPD(port) {
 
-    private val rootCanon = root.canonicalPath
+    private val fs = ShareFs(root)
+    /** IP dei browser visti di recente. */
+    private val seen = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    fun recentClients(): Int {
+        val limit = System.currentTimeMillis() - 60_000
+        seen.values.removeIf { it < limit }
+        return seen.size
+    }
 
     fun startServer() = start(SOCKET_READ_TIMEOUT, false)
 
@@ -36,6 +42,7 @@ class HttpServer(
                 addHeader("WWW-Authenticate", "Basic realm=\"MLFileManager\", charset=\"UTF-8\"")
             }
         }
+        session.remoteIpAddress?.let { seen[it] = System.currentTimeMillis() }
         return try {
             when (session.uri) {
                 "/", "/browse" -> page(param(session, "path") ?: "/")
@@ -63,8 +70,8 @@ class HttpServer(
 
     private fun param(s: IHTTPSession, name: String): String? = s.parameters[name]?.firstOrNull()
 
-    private fun resolve(vpath: String): File? = resolveInside(root, rootCanon, vpath)
-    private fun vpath(f: File): String = virtualPath(root, f)
+    private fun resolve(vpath: String): File? = fs.resolve(vpath)
+    private fun vpath(f: File): String = fs.virtual(f)
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
@@ -150,7 +157,7 @@ class HttpServer(
         if (readOnly) return newFixedLengthResponse(Response.Status.FORBIDDEN, "text/plain", "Sola lettura")
         s.parseBody(HashMap())
         val f = resolve(param(s, "path") ?: "")
-        if (f == null || f.absolutePath == root.absolutePath) return newFixedLengthResponse(Response.Status.BAD_REQUEST, "text/plain", "Percorso non valido")
+        if (f == null || fs.isRoot(f)) return newFixedLengthResponse(Response.Status.BAD_REQUEST, "text/plain", "Percorso non valido")
         val ok = f.deleteRecursively()
         Net.scan(f)
         return if (ok) newFixedLengthResponse(Response.Status.OK, "text/plain", "OK")
@@ -162,9 +169,8 @@ class HttpServer(
         if (dir == null || !dir.isDirectory) return newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Cartella non trovata")
         val vp = vpath(dir)
         val df = SimpleDateFormat("d MMM yyyy HH:mm", Locale.ITALIAN)
-        val files = (dir.listFiles() ?: emptyArray())
-            .filter { showHidden || !it.name.startsWith(".") }
-            .sortedWith(compareBy<File> { !it.isDirectory }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+        val files = fs.list(dir, showHidden)
+            .sortedWith(compareBy<Pair<String, File>> { !it.second.isDirectory }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.first })
 
         val crumbs = StringBuilder("<a href=\"/\">Memoria principale</a>")
         var acc = ""
@@ -177,13 +183,13 @@ class HttpServer(
             val up = vp.substringBeforeLast('/').ifEmpty { "/" }
             rows.append("<a class=\"row\" href=\"/?path=${enc(up)}\"><span class=\"ic\">↩</span><span class=\"n\">..</span><span></span><span></span></a>")
         }
-        for (f in files) {
+        for ((name, f) in files) {
             val p = vpath(f)
             val href = if (f.isDirectory) "/?path=${enc(p)}" else "/dl?path=${enc(p)}"
             val icon = if (f.isDirectory) "📁" else "📄"
             val size = if (f.isDirectory) "${f.list()?.size ?: 0} elementi" else formatSize(f.length())
-            val del = if (readOnly) "" else "<button class=\"del\" onclick=\"event.preventDefault();del('${esc(p).replace("'", "\\'")}')\" title=\"Elimina\">✕</button>"
-            rows.append("<a class=\"row\" href=\"$href\"><span class=\"ic\">$icon</span><span class=\"n\">${esc(f.name)}</span><span class=\"m\">$size</span><span class=\"m\">${df.format(Date(f.lastModified()))}</span>$del</a>")
+            val del = if (readOnly || fs.isRoot(f)) "" else "<button class=\"del\" onclick=\"event.preventDefault();del('${esc(p).replace("'", "\\'")}')\" title=\"Elimina\">✕</button>"
+            rows.append("<a class=\"row\" href=\"$href\"><span class=\"ic\">$icon</span><span class=\"n\">${esc(name)}</span><span class=\"m\">$size</span><span class=\"m\">${df.format(Date(f.lastModified()))}</span>$del</a>")
         }
         val tools = if (readOnly) "<p class=\"ro\">Sola lettura</p>" else """
 <div class="tools">

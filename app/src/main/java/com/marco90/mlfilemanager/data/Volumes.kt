@@ -1,0 +1,50 @@
+package com.marco90.mlfilemanager.data
+
+import android.content.Context
+import android.os.Environment
+import android.os.storage.StorageManager
+import android.os.storage.StorageVolume
+import java.io.File
+
+/** Una memoria collegata: interna, scheda micro SD o unità USB (OTG). */
+data class Volume(val name: String, val dir: File, val primary: Boolean) {
+    val usb: Boolean get() = name.contains("USB", ignoreCase = true)
+}
+
+object Volumes {
+    private var app: Context? = null
+
+    fun init(ctx: Context) {
+        val c = ctx.applicationContext
+        app = c
+        c.getSystemService(StorageManager::class.java).registerStorageVolumeCallback(c.mainExecutor, object : StorageManager.StorageVolumeCallback() {
+            override fun onStateChanged(volume: StorageVolume) {
+                AppLog.i("File", "Memoria ${volume.getDescription(c)}: ${volume.state}")
+                FileOps.notifyChanged()
+            }
+        })
+    }
+
+    /** Tutte le memorie montate, quella principale per prima. */
+    fun all(): List<Volume> {
+        val main = Volume("Memoria principale", ROOT, true)
+        val c = app ?: return listOf(main)
+        val used = HashSet<String>()
+        val extra = c.getSystemService(StorageManager::class.java).storageVolumes.mapNotNull { v ->
+            val dir = v.directory
+            if (v.isPrimary || dir == null || (v.state != Environment.MEDIA_MOUNTED && v.state != Environment.MEDIA_MOUNTED_READ_ONLY)) return@mapNotNull null
+            var name = v.getDescription(c).replace(Regex("[\\\\/:*?\"<>|]"), " ").trim().ifEmpty { dir.name }
+            if (!used.add(name)) name = "$name (${dir.name})"
+            Volume(name, dir, false)
+        }
+        return listOf(main) + extra
+    }
+
+    fun extras(): List<Volume> = all().filter { !it.primary }
+
+    /** La memoria che contiene [f] (null se è fuori, es. cartelle di sistema). */
+    fun of(f: File): Volume? {
+        val p = f.absolutePath
+        return all().firstOrNull { p == it.dir.absolutePath || p.startsWith(it.dir.absolutePath + "/") }
+    }
+}

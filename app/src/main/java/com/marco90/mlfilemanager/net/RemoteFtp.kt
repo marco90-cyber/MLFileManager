@@ -11,7 +11,6 @@ import com.marco90.mlfilemanager.data.pump
 import com.marco90.mlfilemanager.data.uniqueFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +25,10 @@ import org.apache.commons.net.ftp.FTPClient
 import org.apache.commons.net.ftp.FTPReply
 import org.json.JSONObject
 import java.io.File
+import com.marco90.mlfilemanager.data.JobTracker
+import com.marco90.mlfilemanager.data.Jobs
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
@@ -153,111 +156,170 @@ class RemoteSession(val device: RemoteDevice, val login: RemoteLogin) {
     }
 }
 
-/** Trasferimenti tra questo telefono e un altro dispositivo, con avanzamento in Transfers. */
+/** Trasferimenti tra questo telefono e un altro dispositivo, con totali in [Jobs] e file singoli in [Transfers]. */
 object RemoteOps {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val jobs = ArrayList<Job>()
 
     /** Aumenta quando un trasferimento finisce: la schermata remota ricarica la cartella. */
     private val _changed = MutableStateFlow(0)
     val changed: StateFlow<Int> = _changed
 
-    fun cancelAll() { synchronized(jobs) { jobs.forEach { it.cancel() } } }
-
-    private fun launch(title: String, block: suspend () -> String?) {
-        val j = scope.launch {
-            val msg = try { block() } catch (e: kotlinx.coroutines.CancellationException) {
-                "Trasferimento annullato"
+    private fun launch(title: String, block: suspend (JobTracker) -> String?) {
+        val tracker = Jobs.begin(title)
+        val j = scope.launch(start = CoroutineStart.LAZY) {
+            var msg: String? = null
+            try {
+                msg = block(tracker)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                msg = "Trasferimento annullato"
             } catch (e: Exception) {
                 AppLog.e("Rete", "$title non riuscito", e)
-                "Errore: ${e.message ?: e.javaClass.simpleName}"
+                msg = "Errore: ${e.message ?: e.javaClass.simpleName}"
+            } finally {
+                tracker.finish(msg)
             }
             _changed.value++
             FileOps.notifyChanged()
             if (msg != null) FileOps.post(msg)
         }
-        synchronized(jobs) { jobs += j; jobs.removeAll { !it.isActive } }
+        tracker.onCancel = { j.cancel() }
+        j.start()
     }
+
+    /** Una connessione che si può rifare se cade. */
+    private class Conn(private val d: RemoteDevice, private val login: RemoteLogin) {
+        private var c: FTPClient? = null
+        fun get(): FTPClient = c ?: RemoteFtp.connect(d, login).also { c = it }
+        fun close() { c?.let { RemoteFtp.safeClose(it) }; c = null }
+    }
+
+    /** Se il collegamento cade, ci riprova (con una connessione nuova) prima di arrendersi. */
+    private suspend fun <T> retry(conn: Conn, job: JobTracker, block: suspend (FTPClient) -> T): T {
+        var attempt = 1
+        while (true) {
+            try {
+                return block(conn.get())
+            } catch (e: IOException) {
+                if (attempt >= 4) throw e
+                AppLog.w("Rete", "Collegamento interrotto, riprovo ($attempt): ${e.message}")
+                conn.close()
+                job.restartFile()
+                delay(2000L * attempt)
+                attempt++
+            }
+        }
+    }
+
+    private class Entry(val item: RemoteItem, val children: List<Entry>)
+
+    private suspend fun scan(c: FTPClient, item: RemoteItem): Entry {
+        if (!coroutineContext.isActive) throw kotlinx.coroutines.CancellationException()
+        return Entry(item, if (item.isDir) RemoteFtp.list(c, item.path).map { scan(c, it) } else emptyList())
+    }
+
+    private fun bytesOf(e: Entry): Long = if (e.item.isDir) e.children.sumOf { bytesOf(it) } else e.item.size.coerceAtLeast(0)
+    private fun filesOf(e: Entry): Int = if (e.item.isDir) e.children.sumOf { filesOf(it) } else 1
 
     /** Scarica file e cartelle dal dispositivo nella cartella [dest] del telefono. */
     fun download(d: RemoteDevice, login: RemoteLogin, items: List<RemoteItem>, dest: File, done: ((List<File>) -> Unit)? = null) =
-        launch("Download") {
-            val c = RemoteFtp.connect(d, login)
+        launch("Download in corso") { job ->
+            val conn = Conn(d, login)
             val out = ArrayList<File>()
             try {
-                for (it in items) out += downloadRec(c, d, it, dest)
-            } finally { RemoteFtp.safeClose(c) }
+                job.file("Calcolo dei file…", 0)
+                val tree = retry(conn, job) { c -> items.map { scan(c, it) } }
+                job.totals(tree.sumOf { bytesOf(it) }, tree.sumOf { filesOf(it) })
+                for (e in tree) out += downloadRec(conn, d, e, dest, job)
+            } finally { conn.close() }
             out.forEach { Net.scan(it) }
             if (done != null) { withContext(Dispatchers.Main) { done(out) }; null }
             else if (items.size == 1) "Scaricato «${items[0].name}» da ${d.name}" else "Scaricati ${items.size} elementi da ${d.name}"
         }
 
-    private suspend fun downloadRec(c: FTPClient, d: RemoteDevice, it: RemoteItem, dest: File): File {
+    private suspend fun downloadRec(conn: Conn, d: RemoteDevice, e: Entry, dest: File, job: JobTracker): File {
         if (!coroutineContext.isActive) throw kotlinx.coroutines.CancellationException()
-        if (it.isDir) {
-            val dir = uniqueFile(dest, it.name).apply { mkdirs() }
-            RemoteFtp.list(c, it.path).forEach { ch -> downloadRec(c, d, ch, dir) }
+        val item = e.item
+        if (item.isDir) {
+            val dir = uniqueFile(dest, item.name)
+            if (!dir.mkdirs()) throw IOException("Impossibile creare ${item.name}")
+            e.children.forEach { downloadRec(conn, d, it, dir, job) }
             return dir
         }
-        val target = uniqueFile(dest, it.name)
+        val target = uniqueFile(dest, item.name)
         val part = File(dest, ".${target.name}.part")
-        val h = Transfers.begin(it.name, "Rete", true, d.name, it.size)
-        try {
-            val input = c.retrieveFileStream(it.path) ?: throw IOException("Impossibile scaricare ${it.name}")
-            input.use { ins ->
-                FileOutputStream(part).use { os ->
-                    ins.pump(os) { r -> coroutineContext.ensureActive(); h.add(r.toLong()) }
+        job.file(item.name, item.size)
+        retry(conn, job) { c ->
+            job.gate()
+            val h = Transfers.begin(item.name, "Rete", true, d.name, item.size)
+            try {
+                val input = c.retrieveFileStream(item.path) ?: throw IOException("Impossibile scaricare ${item.name}")
+                input.use { ins ->
+                    FileOutputStream(part).use { os ->
+                        ins.pump(os) { r -> coroutineContext.ensureActive(); job.gate(); h.add(r.toLong()); job.bytes(r.toLong()) }
+                    }
                 }
+                if (!c.completePendingCommand()) throw IOException("Download di ${item.name} non completato")
+                if (!part.renameTo(target)) throw IOException("Impossibile salvare ${item.name}")
+                if (item.modified > 0) target.setLastModified(item.modified)
+                h.end(true)
+            } catch (ex: Exception) {
+                part.delete()
+                h.end(false)
+                throw ex
             }
-            if (!c.completePendingCommand()) throw IOException("Download di ${it.name} non completato")
-            if (!part.renameTo(target)) throw IOException("Impossibile salvare ${it.name}")
-            if (it.modified > 0) target.setLastModified(it.modified)
-            h.end(true)
-            return target
-        } catch (e: Exception) {
-            part.delete()
-            h.end(false)
-            throw e
         }
+        job.fileDone()
+        return target
     }
 
     /** Invia file e cartelle del telefono nella cartella [remoteDir] del dispositivo. */
     fun upload(d: RemoteDevice, login: RemoteLogin, files: List<File>, remoteDir: String, deleteAfter: Boolean = false) =
-        launch("Invio") {
-            val c = RemoteFtp.connect(d, login)
+        launch(if (deleteAfter) "Spostamento in corso" else "Invio in corso") { job ->
+            val conn = Conn(d, login)
             try {
-                val existing = RemoteFtp.list(c, remoteDir).map { it.name }.toMutableSet()
+                var bytes = 0L
+                var count = 0
+                files.forEach { f -> f.walkTopDown().forEach { if (it.isFile) { bytes += it.length(); count++ } } }
+                job.totals(bytes, count)
+                val existing = retry(conn, job) { c -> RemoteFtp.list(c, remoteDir).map { it.name }.toMutableSet() }
                 for (f in files) {
                     val name = freeName(f.name) { it in existing }
                     existing += name
-                    uploadRec(c, d, f, RemoteFtp.join(remoteDir, name))
+                    uploadRec(conn, d, f, RemoteFtp.join(remoteDir, name), job)
                 }
-            } finally { RemoteFtp.safeClose(c) }
+            } finally { conn.close() }
             if (deleteAfter) files.forEach { it.deleteRecursively(); Net.scan(it) }
-            if (files.size == 1) "Inviato «${files[0].name}» a ${d.name}" else "Inviati ${files.size} elementi a ${d.name}"
+            val verb = if (deleteAfter) "Spostat" else "Inviat"
+            if (files.size == 1) "${verb}o «${files[0].name}» su ${d.name}" else "${verb}i ${files.size} elementi su ${d.name}"
         }
 
-    private suspend fun uploadRec(c: FTPClient, d: RemoteDevice, f: File, remote: String) {
+    private suspend fun uploadRec(conn: Conn, d: RemoteDevice, f: File, remote: String, job: JobTracker) {
         if (!coroutineContext.isActive) throw kotlinx.coroutines.CancellationException()
         if (f.isDirectory) {
-            c.makeDirectory(remote)
-            f.listFiles()?.forEach { uploadRec(c, d, it, RemoteFtp.join(remote, it.name)) }
+            retry(conn, job) { c -> c.makeDirectory(remote) }
+            val children = f.listFiles() ?: throw IOException("Impossibile leggere ${f.name}")
+            children.forEach { uploadRec(conn, d, it, RemoteFtp.join(remote, it.name), job) }
             return
         }
-        val h = Transfers.begin(f.name, "Rete", false, d.name, f.length())
-        try {
-            val os = c.storeFileStream(remote) ?: throw IOException("${d.name} non accetta il file ${f.name}")
-            os.use { out ->
-                FileInputStream(f).use { ins ->
-                    ins.pump(out) { r -> coroutineContext.ensureActive(); h.add(r.toLong()) }
+        job.file(f.name, f.length())
+        retry(conn, job) { c ->
+            job.gate()
+            val h = Transfers.begin(f.name, "Rete", false, d.name, f.length())
+            try {
+                val os = c.storeFileStream(remote) ?: throw IOException("${d.name} non accetta il file ${f.name}")
+                os.use { out ->
+                    FileInputStream(f).use { ins ->
+                        ins.pump(out) { r -> coroutineContext.ensureActive(); job.gate(); h.add(r.toLong()); job.bytes(r.toLong()) }
+                    }
                 }
+                if (!c.completePendingCommand()) throw IOException("Invio di ${f.name} non completato")
+                h.end(true)
+            } catch (e: Exception) {
+                h.end(false)
+                throw e
             }
-            if (!c.completePendingCommand()) throw IOException("Invio di ${f.name} non completato")
-            h.end(true)
-        } catch (e: Exception) {
-            h.end(false)
-            throw e
         }
+        job.fileDone()
     }
 
     /** Apre un file del dispositivo: lo scarica nella cache e poi lo passa a [open]. */

@@ -93,6 +93,8 @@ import com.marco90.mlfilemanager.data.FileOps
 import com.marco90.mlfilemanager.data.Kind
 import com.marco90.mlfilemanager.data.Media
 import com.marco90.mlfilemanager.data.ROOT
+import com.marco90.mlfilemanager.data.StorageInfo
+import com.marco90.mlfilemanager.data.Volumes
 import com.marco90.mlfilemanager.data.displayName
 import com.marco90.mlfilemanager.data.extOf
 import com.marco90.mlfilemanager.data.formatDate
@@ -428,7 +430,8 @@ private fun MenuItem(text: String, icon: ImageVector, onClick: () -> Unit) {
 @Composable
 private fun Breadcrumb(nav: Nav, dir: File) {
     val cs = MaterialTheme.colorScheme
-    val root = ROOT
+    val volume = remember(dir) { Volumes.of(dir) }
+    val root = volume?.dir ?: ROOT
     val chain = ArrayList<File>()
     var f: File? = dir
     val base = if (isUnder(dir, root)) root else File("/")
@@ -438,7 +441,10 @@ private fun Breadcrumb(nav: Nav, dir: File) {
         f = f.parentFile
     }
     val ctx = LocalContext.current
-    val percent: Int? = remember(dir) { Media.storage(ctx).percent }
+    val percent: Int? = remember(dir) {
+        if (volume == null || volume.primary) Media.storage(ctx).percent
+        else StorageInfo(volume.dir.totalSpace, volume.dir.freeSpace).percent
+    }
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically

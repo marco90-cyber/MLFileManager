@@ -115,10 +115,12 @@ class NetService : Service() {
     private var baseText = ""
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private var lastShown = ""
+    @Volatile private var ftpClients = 0
     /** Ogni secondo aggiorna la notifica con i trasferimenti in corso. */
     private val ticker = object : Runnable {
         override fun run() {
             if (ftp == null && http == null) return
+            refresh()
             updateNotification()
             handler.postDelayed(this, 1000)
         }
@@ -136,6 +138,7 @@ class NetService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Net.init(this)
         if (intent?.action == ACTION_STOP) {
+            AppSettings.get(this).netDesired = false
             stopAll()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -144,6 +147,20 @@ class NetService : Service() {
         if (ftp != null || http != null) return START_STICKY
         startAll()
         return START_STICKY
+    }
+
+    /** Indirizzi e dispositivi collegati possono cambiare a server acceso (Wi-Fi, cavo USB, avvio). */
+    private fun refresh() {
+        val ip = Net.addresses().firstOrNull()?.second ?: "?"
+        val clients = ftpClients + (http?.recentClients() ?: 0)
+        Net.update { st ->
+            st.copy(
+                ftpUrl = st.ftpUrl?.let { "ftp://$ip:${it.substringAfterLast(':')}" },
+                httpUrl = st.httpUrl?.let { "http://$ip:${it.substringAfterLast(':')}" },
+                clients = clients,
+            )
+        }
+        baseText = listOfNotNull(Net.status.value.ftpUrl, Net.status.value.httpUrl).joinToString("  ·  ")
     }
 
     private fun startAll() {
@@ -157,7 +174,7 @@ class NetService : Service() {
 
         foreground("Avvio…")
         if (s.netFtp) try {
-            ftp = FtpServer(ROOT, s.netPort, user, pwd, s.netShowHidden, s.netReadOnly) { n -> Net.update { it.copy(clients = n) } }.also { it.start() }
+            ftp = FtpServer(ROOT, s.netPort, user, pwd, s.netShowHidden, s.netReadOnly) { n -> ftpClients = n }.also { it.start() }
             ftpUrl = "ftp://${ip ?: "?"}:${s.netPort}"
             Discovery.register(this, s.netPort)
         } catch (e: Exception) { error = "FTP: porta ${s.netPort} non disponibile (${e.message})" }
@@ -177,8 +194,9 @@ class NetService : Service() {
         wifiLock = (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
             .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "MLFileManager:net").apply { acquire() }
         wakeLock = getSystemService(PowerManager::class.java)
-            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MLFileManager:net").apply { acquire(6 * 60 * 60 * 1000L) }
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MLFileManager:net").apply { acquire() }
 
+        s.netDesired = true
         AppLog.i("Rete", "Servizio avviato: ${ftpUrl ?: "FTP spento"} · ${httpUrl ?: "browser spento"}")
         if (error != null) AppLog.w("Rete", error)
         Net.set(NetStatus(running = true, ftpUrl = ftpUrl, httpUrl = httpUrl, user = user, password = pwd, error = error))
@@ -212,6 +230,7 @@ class NetService : Service() {
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(open)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .addAction(Notification.Action.Builder(null, "Arresta", stop).build())
@@ -227,9 +246,11 @@ class NetService : Service() {
 
     private fun updateNotification() {
         val binary = AppSettings.get(this).binaryUnits
-        val act = Transfers.items.value.filter { it.active }
+        val act = Transfers.items.value.filter { it.active && it.proto != "Rete" }
+        val st = Net.status.value
+        val server = if (st.clients > 0) "Server collegato · ${st.clients} ${if (st.clients == 1) "dispositivo" else "dispositivi"}" else "Server attivo · in attesa"
         val (title, text, pct, indet) = when {
-            act.isEmpty() -> NotifContent("Accesso da rete attivo", baseText, null, false)
+            act.isEmpty() -> NotifContent(server, serverInfo(st), null, false)
             act.size == 1 -> {
                 val t = act[0]
                 NotifContent(
@@ -264,6 +285,13 @@ class NetService : Service() {
         lastShown = key
         getSystemService(NotificationManager::class.java).notify(ID, notification(title, text, pct, indet))
     }
+
+    private fun serverInfo(st: NetStatus): String = buildList {
+        st.ftpUrl?.let { add("FTP: $it") }
+        st.httpUrl?.let { add("Browser: $it") }
+        Net.usbAddress()?.let { add("USB: $it") }
+        add("Utente: ${st.user} · Password: ${st.password}")
+    }.joinToString("\n")
 
     private data class NotifContent(val title: String, val text: String, val percent: Int?, val indeterminate: Boolean)
 

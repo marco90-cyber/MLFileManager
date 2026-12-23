@@ -2,6 +2,19 @@ package com.marco90.mlfilemanager.ui
 
 import android.os.Environment
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.outlined.SdCard
+import androidx.compose.material.icons.outlined.Usb
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import com.marco90.mlfilemanager.data.Volume
+import com.marco90.mlfilemanager.data.Volumes
+import com.marco90.mlfilemanager.net.DeviceStore
+import com.marco90.mlfilemanager.net.RemoteDevice
+import kotlinx.coroutines.delay
+import java.net.InetSocketAddress
+import java.net.Socket
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -153,6 +166,9 @@ fun HomeScreen(nav: Nav) {
             }
         }
 
+        ExtraVolumes(nav, changed, s.binaryUnits)
+        SavedServers(nav)
+
         SectionTitle("Categorie")
         val tiles = buildList<Cat?> {
             add(Cat.DOWNLOAD); add(Cat.IMAGES); add(Cat.AUDIO); add(Cat.VIDEO); add(Cat.DOCUMENTS); add(Cat.APPS); add(Cat.RECENT)
@@ -178,6 +194,88 @@ fun HomeScreen(nav: Nav) {
                 }
             }
         }
+    }
+}
+
+/** Schede micro SD e unità USB collegate. */
+@Composable
+private fun ExtraVolumes(nav: Nav, changed: Int, binary: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    val volumes by produceState<List<Pair<Volume, StorageInfo>>>(emptyList(), changed) {
+        value = withContext(Dispatchers.IO) { Volumes.extras().map { it to StorageInfo(it.dir.totalSpace, it.dir.freeSpace) } }
+    }
+    volumes.forEach { (v, info) ->
+        Row(
+            Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                .background(cs.surfaceContainer).clickable { nav.openFolder(v.dir) }.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            ToneIcon(if (v.usb) Icons.Outlined.Usb else Icons.Outlined.SdCard, Tones.teal, 44.dp, 16.dp, 24.dp)
+            Column(Modifier.weight(1f)) {
+                Text(v.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${formatSize(info.free, binary)} liberi di ${formatSize(info.total, binary)}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = cs.onSurface)
+        }
+    }
+}
+
+/** Server a cui ci si è collegati: restano in home, con lo stato. Tenendo premuto si dimenticano. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SavedServers(nav: Nav) {
+    val ctx = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    var version by remember { mutableStateOf(0) }
+    val servers = remember(version) { DeviceStore.saved(ctx).map { it.device }.sortedBy { it.name.lowercase() } }
+    var forget by remember { mutableStateOf<RemoteDevice?>(null) }
+    if (servers.isEmpty()) return
+    val online by produceState(emptyMap<String, Boolean>(), servers) {
+        while (true) {
+            value = withContext(Dispatchers.IO) {
+                coroutineScope {
+                    servers.map { d ->
+                        async {
+                            d.key to try { Socket().use { it.connect(InetSocketAddress(d.host, d.port), 1500) }; true } catch (_: Exception) { false }
+                        }
+                    }.map { it.await() }.toMap()
+                }
+            }
+            delay(8000)
+        }
+    }
+    SectionTitle("Server salvati")
+    Column(Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(24.dp)), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        servers.forEach { d ->
+            val up = online[d.key]
+            Row(
+                Modifier.fillMaxWidth().background(cs.surfaceContainer)
+                    .combinedClickable(onClick = { nav.push(Screen.Remote(d)) }, onLongClick = { forget = d })
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                ToneIcon(Icons.Outlined.Devices, if (up == true) Tones.teal else Tones.slate, 44.dp, 16.dp, 24.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(d.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        (when (up) { true -> "Collegabile"; false -> "Non raggiungibile"; null -> "Controllo…" }) + " · ${d.host}:${d.port}",
+                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = cs.onSurfaceVariant)
+            }
+        }
+    }
+    forget?.let { d ->
+        AlertDialog(
+            onDismissRequest = { forget = null },
+            title = { Text(d.name) },
+            text = { Text("Dimenticare questo server e la password salvata?") },
+            confirmButton = { TextButton(onClick = { DeviceStore.forget(ctx, d); forget = null; version++ }) { Text("Dimentica") } },
+            dismissButton = { TextButton(onClick = { forget = null }) { Text("Annulla") } }
+        )
     }
 }
 

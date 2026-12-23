@@ -7,6 +7,13 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.text.style.TextOverflow
+import com.marco90.mlfilemanager.data.AppSettings
+import com.marco90.mlfilemanager.data.Jobs
+import com.marco90.mlfilemanager.net.Transfers
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -117,6 +124,16 @@ fun AppRoot() {
                 }
                 return@Surface
             }
+            // Serve per la notifica di copie e server
+            val askNotifications = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+            ) { }
+            LaunchedEffect(Unit) {
+                if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                    ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+
             val stack = remember { mutableStateListOf<Screen>(Screen.Home) }
             val nav = remember { Nav(stack) }
             val holder = rememberSaveableStateHolder()
@@ -212,28 +229,58 @@ private fun PermissionScreen(onGrant: () -> Unit) {
 
 @Composable
 private fun ProgressDialog() {
-    val p by FileOps.progress.collectAsStateWithLifecycle()
-    val pr = p ?: return
+    val jobs by Jobs.list.collectAsStateWithLifecycle()
+    val show by Jobs.showDialog.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
+    val binary = AppSettings.get(ctx).binaryUnits
+    if (jobs.isEmpty()) return
+    if (!show) {
+        // In background: un bottone piccolo per riaprire il riquadro
+        val total = jobs.sumOf { it.total }
+        val label = if (total > 0) "${jobs.sumOf { it.done.coerceAtMost(it.total) } * 100 / total}%" else "${jobs.size}"
+        Box(Modifier.fillMaxSize().navigationBarsPadding().padding(end = 16.dp, bottom = 96.dp), contentAlignment = Alignment.BottomStart) {
+            Button(onClick = { Jobs.showDialog.value = true }, modifier = Modifier.padding(start = 16.dp)) { Text("Operazione in corso · $label") }
+        }
+        return
+    }
+    val job = jobs.first()
     AlertDialog(
-        onDismissRequest = {},
-        title = { Text(pr.title) },
+        onDismissRequest = { Jobs.showDialog.value = false },
+        title = { Text(job.title + if (job.paused) " · in pausa" else "") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (pr.total > 0) {
-                    LinearProgressIndicator(progress = { (pr.done.toFloat() / pr.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                val small = MaterialTheme.typography.bodySmall
+                val soft = MaterialTheme.colorScheme.onSurfaceVariant
+                if (job.preparing) Text("Preparazione…", style = MaterialTheme.typography.bodyMedium)
+                if (job.total > 0) {
+                    Text("Totale ${(job.fraction * 100).toInt()}%", style = MaterialTheme.typography.titleMedium)
+                    LinearProgressIndicator(progress = { job.fraction }, modifier = Modifier.fillMaxWidth())
                 } else {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
-                Text(pr.current, maxLines = 1, style = MaterialTheme.typography.bodyMedium)
                 val parts = buildList {
-                    if (pr.total > 0) add("${formatSize(pr.done)} di ${formatSize(pr.total)}")
-                    if (pr.totalFiles > 0) add("${pr.files} di ${pr.totalFiles} file")
+                    if (job.total > 0) add("${formatSize(job.done, binary)} di ${formatSize(job.total, binary)}")
+                    if (job.totalFiles > 0) add("${job.files} di ${job.totalFiles} file")
                 }
-                if (parts.isNotEmpty()) Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (parts.isNotEmpty()) Text(parts.joinToString(" · "), style = small, color = soft)
+                if (job.speed > 0 && !job.paused) Text(
+                    "${formatSize(job.speed, binary)}/s" + if (job.eta >= 0) " · ${Transfers.etaText(job.eta)} rimanenti in totale" else "",
+                    style = small, color = soft
+                )
+                if (job.current.isNotEmpty()) Text(job.current, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                if (job.currentTotal > 0) LinearProgressIndicator(
+                    progress = { (job.currentDone.toFloat() / job.currentTotal).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth()
+                )
+                if (jobs.size > 1) Text("Altre operazioni in corso: ${jobs.size - 1}", style = small, color = soft)
             }
         },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = { FileOps.cancel() }) { Text("Annulla") } }
+        confirmButton = { TextButton(onClick = { Jobs.showDialog.value = false }) { Text("In background") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { Jobs.cancel(job.id) }) { Text("Annulla") }
+                TextButton(onClick = { Jobs.togglePause(job.id) }) { Text(if (job.paused) "Riprendi" else "Pausa") }
+            }
+        }
     )
 }
 

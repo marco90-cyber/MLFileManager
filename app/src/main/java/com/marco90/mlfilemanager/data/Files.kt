@@ -95,7 +95,7 @@ fun itemsLabel(n: Int) = when {
 fun displayName(f: File): String = when (f.absolutePath) {
     ROOT.absolutePath -> "Memoria principale"
     "/" -> "Sistema"
-    else -> f.name.ifEmpty { f.absolutePath }
+    else -> Volumes.extras().firstOrNull { it.dir.absolutePath == f.absolutePath }?.name ?: f.name.ifEmpty { f.absolutePath }
 }
 
 // ---------- Elenco e ordinamento ----------

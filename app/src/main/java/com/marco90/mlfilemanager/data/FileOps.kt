@@ -24,16 +24,6 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlin.coroutines.coroutineContext
 
-/** Avanzamento dell'operazione in corso (null = nessuna). */
-data class OpProgress(
-    val title: String,
-    val current: String = "",
-    val done: Long = 0,
-    val total: Long = 0,
-    val files: Int = 0,
-    val totalFiles: Int = 0,
-)
-
 /** Cosa fare quando nella cartella di destinazione esiste già un elemento con lo stesso nome. */
 enum class OnConflict { RENAME, REPLACE }
 
@@ -48,9 +38,6 @@ object FileOps {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
 
-    private val _progress = MutableStateFlow<OpProgress?>(null)
-    val progress: StateFlow<OpProgress?> = _progress
-
     /** Aumenta dopo ogni operazione finita: le schermate lo usano per ricaricare. */
     private val _changed = MutableStateFlow(0)
     val changed: StateFlow<Int> = _changed
@@ -64,27 +51,31 @@ object FileOps {
 
     fun notifyChanged() { _changed.value++ }
 
-    fun cancel() { job?.cancel() }
-
     /** Avvia un'operazione in background; false se ce n'è già una in corso. */
-    private fun launchOp(ctx: Context, title: String, block: suspend () -> String?): Boolean {
+    private fun launchOp(ctx: Context, title: String, block: suspend (JobTracker) -> String?): Boolean {
         if (job?.isActive == true) { _message.value = "Attendi la fine dell'operazione in corso"; return false }
-        job = scope.launch {
-            _progress.value = OpProgress(title)
-            val msg = try {
-                block()
+        val app = ctx.applicationContext
+        val tracker = Jobs.begin(title)
+        val j = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            var msg: String? = null
+            try {
+                msg = block(tracker)
             } catch (e: kotlinx.coroutines.CancellationException) {
-                "Operazione annullata"
+                msg = "Operazione annullata"
             } catch (e: Exception) {
                 AppLog.e("File", "$title non riuscita", e)
-                "Errore: ${e.message ?: e.javaClass.simpleName}"
+                msg = "Errore: ${e.message ?: e.javaClass.simpleName}"
+            } finally {
+                tracker.finish(msg)
             }
-            _progress.value = null
             if (msg != null) AppLog.i("File", "$title: $msg")
             _message.value = msg
             _changed.value++
-            rescan(ctx)
+            rescan(app)
         }
+        tracker.onCancel = { j.cancel() }
+        job = j
+        j.start()
         return true
     }
 
@@ -119,56 +110,40 @@ object FileOps {
     fun copy(ctx: Context, sources: List<File>, dest: File, onConflict: OnConflict = OnConflict.RENAME) = launchOp(ctx, "Copia in corso") {
         if (intoItself(sources, dest)) return@launchOp "Non puoi copiare una cartella dentro sé stessa"
         val (bytes, count) = measure(sources)
-        var done = 0L
-        var n = 0
+        it.totals(bytes, count)
         for (s in sources) {
             val replace = onConflict == OnConflict.REPLACE && s.parentFile != dest
-            val target = if (replace) File(dest, s.name).also { clearForReplace(s, it) } else uniqueFile(dest, s.name)
-            copyRec(s, target) { b, name ->
-                done += b
-                if (b == 0L) n++
-                _progress.value = OpProgress("Copia in corso", name, done, bytes, n, count)
-            }
+            val target = if (replace) File(dest, s.name).also { f -> clearForReplace(s, f) } else uniqueFile(dest, s.name)
+            copyRec(s, target, it)
         }
         if (sources.size == 1) "Copiato «${sources[0].name}»" else "Copiati ${sources.size} elementi"
     }
 
     fun move(ctx: Context, sources: List<File>, dest: File, onConflict: OnConflict = OnConflict.RENAME) = launchOp(ctx, "Spostamento in corso") {
         if (intoItself(sources, dest)) return@launchOp "Non puoi spostare una cartella dentro sé stessa"
-        val sizes = sources.map { measure(listOf(it)) }
-        val bytes = sizes.sumOf { it.first }
-        val count = sizes.sumOf { it.second }
-        var done = 0L
-        var n = 0
+        val sizes = sources.map { s -> measure(listOf(s)) }
+        it.totals(sizes.sumOf { p -> p.first }, sizes.sumOf { p -> p.second })
         for ((idx, s) in sources.withIndex()) {
+            it.gate()
             if (s.parentFile == dest) continue
-            val target = if (onConflict == OnConflict.REPLACE) File(dest, s.name).also { clearForReplace(s, it) } else uniqueFile(dest, s.name)
+            val target = if (onConflict == OnConflict.REPLACE) File(dest, s.name).also { f -> clearForReplace(s, f) } else uniqueFile(dest, s.name)
             if (s.renameTo(target)) {
                 touch(s); touch(target)
                 // Spostamento istantaneo (stessa memoria): la barra avanza comunque di byte e file
-                done += sizes[idx].first
-                n += sizes[idx].second
-                _progress.value = OpProgress("Spostamento in corso", s.name, done, bytes, n, count)
+                it.skip(s.name, sizes[idx].first, sizes[idx].second)
                 continue
             }
-            // Su un'altra memoria (es. scheda SD): copia e poi elimina
-            copyRec(s, target) { b, name ->
-                done += b
-                if (b == 0L) n++
-                _progress.value = OpProgress("Spostamento in corso", name, done, bytes, n, count)
-            }
+            // Su un'altra memoria (scheda SD, USB): copia e poi elimina
+            copyRec(s, target, it)
             deleteRec(s)
+            touch(s)
         }
         if (sources.size == 1) "Spostato «${sources[0].name}»" else "Spostati ${sources.size} elementi"
     }
 
     fun copyAs(ctx: Context, src: File, dest: File) = launchOp(ctx, "Salvataggio") {
-        val total = src.length()
-        var done = 0L
-        copyRec(src, dest) { b, name ->
-            done += b
-            _progress.value = OpProgress("Salvataggio", name, done, total, 0, 0)
-        }
+        it.totals(src.length(), 1)
+        copyRec(src, dest, it)
         "Salvato in ${dest.parentFile?.name}/${dest.name}"
     }
 
@@ -176,23 +151,25 @@ object FileOps {
     /** Salva contenuti ricevuti da altre app (Condividi) nella cartella [dest]. */
     fun saveUris(ctx: Context, uris: List<android.net.Uri>, dest: File) = launchOp(ctx, "Salvataggio") {
         val app = ctx.applicationContext
-        var done = 0L
         var count = 0
         var lastName = ""
-        for (u in uris) {
+        val sizes = uris.map { u -> sizeOf(app, u) }
+        it.totals(if (sizes.all { s -> s >= 0 }) sizes.sum() else 0L, uris.size)
+        for ((idx, u) in uris.withIndex()) {
             coroutineContext.ensureActive()
             val name = Incoming.displayNameOf(app, u)
             val target = uniqueFile(dest, name)
             lastName = target.name
             val input = if (u.scheme == "file") u.path?.let { FileInputStream(File(it)) } else app.contentResolver.openInputStream(u)
             if (input == null) throw IOException("Impossibile leggere $name")
+            it.file(target.name, sizes[idx].coerceAtLeast(0))
             try {
                 input.use { ins ->
                     FileOutputStream(target).use { out ->
                         ins.pump(out) { r ->
                             coroutineContext.ensureActive()
-                            done += r
-                            _progress.value = OpProgress("Salvataggio", target.name, done, 0, count + 1, uris.size)
+                            it.gate()
+                            it.bytes(r.toLong())
                         }
                     }
                 }
@@ -201,12 +178,20 @@ object FileOps {
                 throw e
             }
             touch(target)
+            it.fileDone()
             count++
         }
         // Le copie temporarie (testo condiviso, file aperti) non servono più.
         uris.forEach { u -> if (u.scheme == "file") u.path?.let { p -> if (p.startsWith(Incoming.cacheRoot(app).absolutePath)) File(p).delete() } }
         if (count == 1) "Salvato «$lastName» in ${displayName(dest)}" else "Salvati $count file in ${displayName(dest)}"
     }
+
+    private fun sizeOf(ctx: Context, u: android.net.Uri): Long = try {
+        if (u.scheme == "file") File(u.path!!).length()
+        else ctx.contentResolver.query(u, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L
+        } ?: -1L
+    } catch (_: Exception) { -1L }
 
     private fun measure(files: List<File>): Pair<Long, Int> {
         var b = 0L
@@ -215,29 +200,31 @@ object FileOps {
         return b to c
     }
 
-    /** onBytes(n, nome): n > 0 byte copiati, n == 0 file finito. */
-    private suspend fun copyRec(src: File, dst: File, onBytes: (Long, String) -> Unit) {
+    private suspend fun copyRec(src: File, dst: File, job: JobTracker) {
         if (!coroutineContext.isActive) throw kotlinx.coroutines.CancellationException()
         if (src.isDirectory) {
             if (!dst.exists() && !dst.mkdirs()) throw IOException("Impossibile creare ${dst.name}")
-            src.listFiles()?.forEach { copyRec(it, File(dst, it.name), onBytes) }
+            val children = src.listFiles() ?: throw IOException("Impossibile leggere ${src.name}")
+            children.forEach { copyRec(it, File(dst, it.name), job) }
         } else {
+            job.file(src.name, src.length())
             try {
                 FileInputStream(src).use { input ->
                     FileOutputStream(dst).use { out ->
                         input.pump(out) { r ->
                             coroutineContext.ensureActive()
-                            onBytes(r.toLong(), src.name)
+                            job.gate()
+                            job.bytes(r.toLong())
                         }
                     }
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                dst.delete() // niente file a metà
+            } catch (e: Exception) {
+                dst.delete() // niente file a metà (annullato, memoria piena, unità scollegata)
                 throw e
             }
             dst.setLastModified(src.lastModified())
             touch(dst)
-            onBytes(0, src.name)
+            job.fileDone()
         }
     }
 
@@ -245,11 +232,14 @@ object FileOps {
 
     fun delete(ctx: Context, files: List<File>, toTrash: Boolean) = launchOp(ctx, if (toTrash) "Spostamento nel cestino" else "Eliminazione") {
         var n = 0
+        it.totals(0, files.size)
         for (f in files) {
-            _progress.value = OpProgress(if (toTrash) "Spostamento nel cestino" else "Eliminazione", f.name, 0, 0, n, files.size)
-            val inTrash = f.absolutePath.startsWith(Trash.dir.absolutePath)
+            it.gate()
+            it.file(f.name, 0)
+            val inTrash = Trash.contains(f)
             if (toTrash && !inTrash) Trash.put(f) else { deleteRec(f); Trash.forget(f) }
             touch(f)
+            it.fileDone()
             n++
         }
         val what = if (files.size == 1) "«${files[0].name}»" else "${files.size} elementi"
@@ -263,7 +253,7 @@ object FileOps {
     }
 
     fun restore(ctx: Context, files: List<File>) = launchOp(ctx, "Ripristino") {
-        files.forEach { Trash.restore(it)?.let { r -> touch(r) } }
+        files.forEach { f -> Trash.restore(f)?.let { r -> touch(r) } }
         if (files.size == 1) "Ripristinato" else "Ripristinati ${files.size} elementi"
     }
 
@@ -271,7 +261,7 @@ object FileOps {
 
     fun zip(ctx: Context, sources: List<File>, target: File) = launchOp(ctx, "Compressione") {
         try {
-            zipTo(target, sources, "Compressione")
+            zipTo(target, sources, it)
         } catch (e: Exception) {
             target.delete() // niente ZIP a metà se annullato o in errore
             throw e
@@ -284,10 +274,9 @@ object FileOps {
      * Comprime [sources] (file e cartelle, con il loro nome) in [target] mostrando l'avanzamento.
      * Usato sia da «Comprimi» sia da «Condividi» per le cartelle.
      */
-    private suspend fun zipTo(target: File, sources: List<File>, title: String) {
+    private suspend fun zipTo(target: File, sources: List<File>, job: JobTracker) {
         val (bytes, count) = measure(sources)
-        var done = 0L
-        var n = 0
+        job.totals(bytes, count)
         val buf = ByteArray(COPY_BUFFER)
         ZipOutputStream(FileOutputStream(target).buffered()).use { zos ->
             for (s in sources) {
@@ -300,16 +289,17 @@ object FileOps {
                         zos.putNextEntry(ZipEntry("$rel/").apply { time = f.lastModified() })
                         zos.closeEntry()
                     } else {
+                        job.file(f.name, f.length())
                         zos.putNextEntry(ZipEntry(rel).apply { time = f.lastModified() })
                         FileInputStream(f).use { input ->
                             input.pump(zos, buf) { r ->
                                 coroutineContext.ensureActive()
-                                done += r
-                                _progress.value = OpProgress(title, f.name, done, bytes, n, count)
+                                job.gate()
+                                job.bytes(r.toLong())
                             }
                         }
                         zos.closeEntry()
-                        n++
+                        job.fileDone()
                     }
                 }
             }
@@ -324,10 +314,10 @@ object FileOps {
         val dirs = items.filter { it.isDirectory }
         if (dirs.isEmpty()) { shareFiles(ctx, items); return }
         val app = ctx.applicationContext
-        launchOp(ctx, "Preparazione per la condivisione") {
+        launchOp(ctx, "Preparazione per la condivisione") { job ->
             val out = File(app.cacheDir, "share").apply { deleteRecursively(); mkdirs() }
             val zips = dirs.map { dir ->
-                uniqueFile(out, dir.name + ".zip").also { zipTo(it, listOf(dir), "Preparazione per la condivisione") }
+                uniqueFile(out, dir.name + ".zip").also { zipTo(it, listOf(dir), job) }
             }
             val all = items.filter { it.isFile } + zips
             kotlinx.coroutines.withContext(Dispatchers.Main) { shareFiles(app, all) }
@@ -339,6 +329,7 @@ object FileOps {
         if (extOf(zip.name) !in setOf("zip", "jar", "apk")) return@launchOp "Per ora si possono estrarre solo i file ZIP"
         if (!dest.exists()) dest.mkdirs()
         val total = zip.length()
+        it.totals(total, 0)
         var done = 0L
         var n = 0
         val canon = dest.canonicalPath
@@ -354,12 +345,15 @@ object FileOps {
                     out.mkdirs()
                 } else {
                     out.parentFile?.mkdirs()
-                    FileOutputStream(out).use { os -> zis.pump(os, buf) { coroutineContext.ensureActive() } }
+                    it.file(out.name, 0)
+                    FileOutputStream(out).use { os -> zis.pump(os, buf) { _ -> coroutineContext.ensureActive(); it.gate() } }
                     if (e.time > 0) out.setLastModified(e.time)
                     touch(out)
                     n++
-                    done += e.compressedSize.coerceAtLeast(0)
-                    _progress.value = OpProgress("Estrazione", out.name, done.coerceAtMost(total), total, n, 0)
+                    val step = e.compressedSize.coerceAtLeast(0).coerceAtMost(total - done)
+                    done += step
+                    it.bytes(step)
+                    it.fileDone()
                 }
             }
         }
@@ -397,67 +391,72 @@ object FileOps {
 }
 
 /**
- * Cestino: i file vanno in /Memoria principale/.MLTrash con un nome unico;
- * un piccolo indice ricorda da dove venivano.
+ * Cestino: ogni memoria ha il suo (.MLTrash), così non si copia nulla da SD o USB;
+ * un piccolo indice ricorda da dove venivano i file.
  */
 object Trash {
-    val dir: File get() = File(ROOT, ".MLTrash")
-    private val index: File get() = File(dir, ".index.json")
+    private const val NAME = ".MLTrash"
 
     data class Entry(val file: File, val original: String, val deleted: Long)
 
-    @Synchronized
-    private fun read(): JSONObject = try {
+    private fun dirFor(f: File): File = File(Volumes.of(f)?.dir ?: ROOT, NAME)
+
+    fun contains(f: File) = f.absolutePath.contains("/$NAME/") || f.name == NAME
+
+    private fun read(dir: File): JSONObject = try {
+        val index = File(dir, ".index.json")
         if (index.exists()) JSONObject(index.readText()) else JSONObject()
     } catch (_: Exception) { JSONObject() }
 
-    @Synchronized
-    private fun write(o: JSONObject) {
+    private fun write(dir: File, o: JSONObject) {
         dir.mkdirs()
-        index.writeText(o.toString())
+        File(dir, ".index.json").writeText(o.toString())
         File(dir, ".nomedia").let { if (!it.exists()) it.createNewFile() }
     }
 
     @Synchronized
     fun put(f: File) {
+        val dir = dirFor(f)
         dir.mkdirs()
         val name = "${System.currentTimeMillis()}_${f.name}"
-        val t = File(dir, name)
-        if (!f.renameTo(t)) throw IOException("Impossibile spostare ${f.name} nel cestino")
-        val o = read()
+        if (!f.renameTo(File(dir, name))) throw IOException("Impossibile spostare ${f.name} nel cestino")
+        val o = read(dir)
         o.put(name, JSONObject().put("path", f.absolutePath).put("time", System.currentTimeMillis()))
-        write(o)
+        write(dir, o)
     }
 
     @Synchronized
     fun forget(f: File) {
-        if (f.parentFile != dir) return
-        val o = read()
-        if (o.has(f.name)) { o.remove(f.name); write(o) }
+        val dir = f.parentFile ?: return
+        if (dir.name != NAME) return
+        val o = read(dir)
+        if (o.has(f.name)) { o.remove(f.name); write(dir, o) }
     }
 
     @Synchronized
     fun restore(f: File): File? {
-        val o = read()
+        val dir = f.parentFile ?: return null
+        val root = dir.parentFile ?: ROOT
+        val o = read(dir)
         val info = o.optJSONObject(f.name)
         val orig = info?.optString("path")?.takeIf { it.isNotEmpty() }?.let { File(it) }
-            ?: File(ROOT, f.name.substringAfter('_'))
+            ?: File(root, f.name.substringAfter('_'))
         orig.parentFile?.mkdirs()
-        val target = uniqueFile(orig.parentFile ?: ROOT, orig.name)
+        val target = uniqueFile(orig.parentFile ?: root, orig.name)
         if (!f.renameTo(target)) return null
         o.remove(f.name)
-        write(o)
+        write(dir, o)
         return target
     }
 
-    fun list(): List<Entry> {
-        val o = read()
-        return (dir.listFiles() ?: emptyArray())
+    fun list(): List<Entry> = Volumes.all().flatMap { v ->
+        val dir = File(v.dir, NAME)
+        val o = read(dir)
+        (dir.listFiles() ?: emptyArray())
             .filter { !it.name.startsWith(".") }
             .map { f ->
                 val info = o.optJSONObject(f.name)
                 Entry(f, info?.optString("path") ?: f.name.substringAfter('_'), info?.optLong("time") ?: f.lastModified())
             }
-            .sortedByDescending { it.deleted }
-    }
+    }.sortedByDescending { it.deleted }
 }

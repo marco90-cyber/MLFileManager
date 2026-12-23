@@ -164,8 +164,8 @@ fun NetworkScreen(nav: Nav) {
             val editable = !st.running
             CompositionLocalProvider(LocalPrefEnabled provides editable) {
                 MLGroup("Server") {
-                    MLSwitchRow("Server FTP", "Per Esplora file, FileZilla, VLC", s.netFtp, icon = Icons.Outlined.Devices) { if (editable) { s.netFtp = it; s.netHttp = !it } }
-                    MLSwitchRow("Accesso da browser", "Scarica e carica file da Chrome · porta ${s.netPort + 1}", s.netHttp, icon = Icons.Outlined.Language) { if (editable) { s.netHttp = it; s.netFtp = !it } }
+                    MLSwitchRow("Server FTP", "Per Esplora file, FileZilla, VLC", s.netFtp, icon = Icons.Outlined.Devices) { if (editable) { s.netFtp = it; if (!it) s.netHttp = true } }
+                    MLSwitchRow("Accesso da browser", "Scarica e carica file da Chrome · porta ${s.netPort + 1}", s.netHttp, icon = Icons.Outlined.Language) { if (editable) { s.netHttp = it; if (!it) s.netFtp = true } }
                     FieldRow("Porta", s.netPort.toString(), KeyboardType.Number, editable) { v ->
                         v.toIntOrNull()?.takeIf { it in 1024..65534 }?.let { s.netPort = it }
                     }
@@ -178,6 +178,22 @@ fun NetworkScreen(nav: Nav) {
                     MLSwitchRow("Sola lettura", "Gli altri possono solo scaricare", s.netReadOnly, icon = Icons.Outlined.Lock) { if (editable) s.netReadOnly = it }
                 }
             }
+            MLGroup("Server sempre attivo") {
+                MLSwitchRow("Riavvia all'accensione", "Se era acceso, riparte da solo", s.netAutoStart, icon = Icons.Outlined.Devices) { s.netAutoStart = it }
+            }
+            val power = remember { ctx.getSystemService(android.os.PowerManager::class.java) }
+            val exempt = remember(tick) { power.isIgnoringBatteryOptimizations(ctx.packageName) }
+            if (!exempt) Button(
+                onClick = {
+                    try {
+                        ctx.startActivity(android.content.Intent(
+                            android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            android.net.Uri.parse("package:" + ctx.packageName)
+                        ))
+                    } catch (_: Exception) { }
+                },
+                modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth()
+            ) { Text("Togli il risparmio batteria a MLFileManager") }
             if (st.running) Text(
                 "Per cambiare le opzioni arresta prima il servizio",
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, textAlign = TextAlign.Center,
