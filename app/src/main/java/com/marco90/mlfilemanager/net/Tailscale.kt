@@ -3,6 +3,8 @@ package com.marco90.mlfilemanager.net
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import com.marco90.mlfilemanager.data.AppLog
+import com.marco90.mlfilemanager.data.AppSettings
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
@@ -26,6 +28,32 @@ object Tailscale {
     }
 
     fun installed(ctx: Context): Boolean = ctx.packageManager.getLaunchIntentForPackage(PACKAGE) != null
+
+    /**
+     * Chiede a Tailscale di collegarsi (serve aver già fatto l'accesso nella sua app almeno una volta).
+     * false = non installato o attivazione automatica spenta.
+     */
+    fun requestConnect(ctx: Context): Boolean {
+        if (!AppSettings.get(ctx).tailscaleAuto || !installed(ctx)) return false
+        if (address() != null) return true
+        AppLog.i("Rete", "Accendo Tailscale")
+        return try {
+            ctx.sendBroadcast(Intent("$PACKAGE.CONNECT_VPN").setClassName(PACKAGE, "$PACKAGE.IPNReceiver"))
+            true
+        } catch (e: Exception) {
+            AppLog.w("Rete", "Tailscale non si è acceso: ${e.message}")
+            false
+        }
+    }
+
+    /** Come [requestConnect], ma aspetta (al massimo 8 secondi) che la VPN sia su. Non usare sul thread principale. */
+    fun connectAndWait(ctx: Context) {
+        if (address() != null || !requestConnect(ctx)) return
+        repeat(16) {
+            if (address() != null) return
+            Thread.sleep(500)
+        }
+    }
 
     /** Apre Tailscale, o la sua pagina di installazione. */
     fun open(ctx: Context) {

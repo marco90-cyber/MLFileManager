@@ -337,5 +337,15 @@ fun TailscaleCard(address: String?, modifier: Modifier = Modifier) {
         androidx.compose.material3.TextButton(onClick = { Tailscale.open(ctx) }) {
             Text(if (installed) "Apri Tailscale" else "Installa Tailscale")
         }
+        if (installed) {
+            val s = com.marco90.mlfilemanager.data.AppSettings.get(ctx)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Attivazione automatica", style = MaterialTheme.typography.bodyLarge, color = cs.onSurface)
+                    Text("Si accende avviando il server o collegandoti da fuori", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                }
+                androidx.compose.material3.Switch(checked = s.tailscaleAuto, onCheckedChange = { s.tailscaleAuto = it })
+            }
+        }
     }
 }

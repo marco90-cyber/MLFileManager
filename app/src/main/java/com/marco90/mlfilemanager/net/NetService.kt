@@ -173,6 +173,7 @@ class NetService : Service() {
         var error: String? = null
 
         foreground("Avvio…")
+        Tailscale.requestConnect(this) // così il server è raggiungibile anche fuori casa
         if (s.netFtp) try {
             ftp = FtpServer(ROOT, s.netPort, user, pwd, s.netShowHidden, s.netReadOnly) { n -> ftpClients = n }.also { it.start() }
             ftpUrl = "ftp://${ip ?: "?"}:${s.netPort}"

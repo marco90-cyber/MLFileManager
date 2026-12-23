@@ -258,6 +258,7 @@ private fun ExtraVolumes(nav: Nav, changed: Int, binary: Boolean) {
 @Composable
 private fun SavedServers(nav: Nav) {
     val ctx = LocalContext.current
+    val s = AppSettings.get(ctx)
     val cs = MaterialTheme.colorScheme
     var version by remember { mutableStateOf(0) }
     val servers = remember(version) { DeviceStore.saved(ctx).map { it.device }.sortedBy { it.name.lowercase() } }
@@ -301,7 +302,7 @@ private fun SavedServers(nav: Nav) {
                 Column(Modifier.weight(1f)) {
                     Text(d.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        (when (up) { 1 -> "Collegabile"; 2 -> "Collegabile con Tailscale"; 0 -> "Non raggiungibile"; else -> "Controllo…" }) + " · ${if (up == 2) d.alt else d.host}:${d.port}",
+                        (when (up) { 1 -> "Collegabile"; 2 -> "Collegabile con Tailscale"; 0 -> if (d.alt.isNotEmpty() && tailscale == null && s.tailscaleAuto) "Tocca: provo con Tailscale" else "Non raggiungibile"; else -> "Controllo…" }) + " · ${if (up == 2) d.alt else d.host}:${d.port}",
                         style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 }

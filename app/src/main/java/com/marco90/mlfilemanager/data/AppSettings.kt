@@ -37,6 +37,8 @@ class AppSettings private constructor(ctx: Context) {
     /** Server sempre attivo: riparte all'accensione se era acceso. */
     var netAutoStart by bool("net_auto_start", false)
     var netDesired by bool("net_desired", false)
+    /** Accende Tailscale da solo quando serve. */
+    var tailscaleAuto by bool("tailscale_auto", true)
     var discoverDevices by bool("discover_devices", false)
 
     private fun bool(key: String, def: Boolean) = Pref(p.getBoolean(key, def)) { p.edit().putBoolean(key, it).apply() }

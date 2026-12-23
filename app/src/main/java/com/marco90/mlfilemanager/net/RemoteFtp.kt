@@ -112,12 +112,15 @@ object RemoteFtp {
      * Si collega al dispositivo: prima con l'indirizzo locale, poi (fuori casa) con quello Tailscale.
      */
     fun connect(d: RemoteDevice, login: RemoteLogin): FTPClient {
+        // Dispositivo aggiunto direttamente con l'indirizzo Tailscale
+        if (Tailscale.isTailscaleIp(d.host)) Jobs.app?.let { Tailscale.connectAndWait(it) }
         val alt = DeviceStore.alt(d).takeIf { it.isNotEmpty() && it != d.host }
             ?: return open(d, d.host, login, 8000, check = false)
         val local = try {
             // Fuori casa lo stesso IP può essere di un altro apparecchio: la password va solo a un server MLFileManager
             return open(d, d.host, login, 3000, check = !d.fmPlus)
         } catch (e: IOException) { e }
+        Jobs.app?.let { Tailscale.connectAndWait(it) }
         return try {
             open(d, alt, login, 10_000, check = false)
         } catch (e: LoginException) {
