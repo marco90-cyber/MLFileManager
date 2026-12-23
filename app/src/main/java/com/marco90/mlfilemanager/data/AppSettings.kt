@@ -39,6 +39,8 @@ class AppSettings private constructor(ctx: Context) {
     var netDesired by bool("net_desired", false)
     /** Accende Tailscale da solo quando serve. */
     var tailscaleAuto by bool("tailscale_auto", true)
+    /** La domanda "Server o Client?" è già stata fatta. */
+    var tailscaleRoleAsked by bool("tailscale_role_asked", false)
     var discoverDevices by bool("discover_devices", false)
 
     private fun bool(key: String, def: Boolean) = Pref(p.getBoolean(key, def)) { p.edit().putBoolean(key, it).apply() }

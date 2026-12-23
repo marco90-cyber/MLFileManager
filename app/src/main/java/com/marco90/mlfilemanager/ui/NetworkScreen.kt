@@ -338,6 +338,7 @@ fun TailscaleCard(address: String?, modifier: Modifier = Modifier) {
             Text(if (installed) "Apri Tailscale" else "Installa Tailscale")
         }
         if (installed) {
+            androidx.compose.material3.TextButton(onClick = { askRole.value = true }) { Text("Configura server o client") }
             val s = com.marco90.mlfilemanager.data.AppSettings.get(ctx)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)) {

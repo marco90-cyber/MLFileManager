@@ -179,6 +179,7 @@ fun AppRoot() {
                     is Screen.SaveTo -> SaveToScreen(nav, s.uris)
                 }
             }
+            RoleDialog(nav, resumed)
             ProgressDialog()
             Messages()
             AppUpdateHost()
