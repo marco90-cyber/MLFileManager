@@ -29,10 +29,12 @@ data class JobState(
     val speed: Long = 0,
     val paused: Boolean = false,
     val preparing: Boolean = true,
+    /** Il server non risponde: si aspetta che torni. */
+    val waiting: Boolean = false,
 ) {
     val fraction get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else -1f
     /** secondi rimanenti per tutti i file, -1 se non calcolabile */
-    val eta get() = if (total > 0 && speed > 0 && !paused) (total - done).coerceAtLeast(0) / speed else -1L
+    val eta get() = if (total > 0 && speed > 0 && !paused && !waiting) (total - done).coerceAtLeast(0) / speed else -1L
 }
 
 /** Operazioni in corso: le mostrano il riquadro nell'app e la notifica di [TransferService]. */
@@ -148,9 +150,22 @@ class JobTracker internal constructor(val id: Int, private val title: String) {
     @Synchronized
     fun fileDone() { s = s.copy(files = s.files + 1); push(false) }
 
-    /** Si ricomincia il file corrente (dopo un collegamento caduto). */
+    /** Il file corrente riparte da [offset] byte (ripresa, o da capo con 0). */
     @Synchronized
-    fun restartFile() { s = s.copy(done = s.done - s.currentDone, currentDone = 0); sampleBytes = s.done; push(true) }
+    fun at(offset: Long) {
+        s = s.copy(done = s.done - s.currentDone + offset, currentDone = offset)
+        sampleBytes = s.done
+        sampleTime = System.currentTimeMillis()
+        push(true)
+    }
+
+    @Synchronized
+    fun waiting(on: Boolean) {
+        if (s.waiting == on) return
+        s = s.copy(waiting = on)
+        speed = 0.0
+        push(true)
+    }
 
     /** Elementi spostati all'istante, senza copiare byte. */
     @Synchronized

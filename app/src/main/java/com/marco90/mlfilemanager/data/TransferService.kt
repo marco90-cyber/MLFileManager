@@ -86,12 +86,12 @@ class TransferService : Service() {
         val paused = jobs.isNotEmpty() && jobs.all { it.paused }
         val percent = if (total > 0) (done * 100 / total).toInt() else null
         val title = (if (jobs.size == 1) jobs[0].title else "${jobs.size} operazioni in corso") +
-            (percent?.let { " · $it%" } ?: "") + (if (paused) " · in pausa" else "")
+            (percent?.let { " · $it%" } ?: "") + (if (paused) " · in pausa" else if (jobs.any { it.waiting }) " · in attesa del server" else "")
         val lines = ArrayList<String>()
         if (total > 0) lines += "${formatSize(done, binary)} di ${formatSize(total, binary)}"
         val files = jobs.sumOf { it.totalFiles }
         if (files > 0) lines += "${jobs.sumOf { it.files }} di $files file"
-        if (speed > 0 && !paused) lines += "${formatSize(speed, binary)}/s" +
+        if (speed > 0 && !paused && jobs.none { it.waiting }) lines += "${formatSize(speed, binary)}/s" +
             (if (total > 0) " · ${Transfers.etaText((total - done) / speed)} rimanenti" else "")
         jobs.firstOrNull()?.current?.takeIf { it.isNotEmpty() }?.let { lines += it }
         val server = Net.status.value

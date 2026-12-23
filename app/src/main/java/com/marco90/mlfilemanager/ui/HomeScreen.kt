@@ -11,6 +11,8 @@ import androidx.compose.material3.TextButton
 import com.marco90.mlfilemanager.data.Volume
 import com.marco90.mlfilemanager.data.Volumes
 import com.marco90.mlfilemanager.net.DeviceStore
+import com.marco90.mlfilemanager.net.Pending
+import com.marco90.mlfilemanager.net.RemoteOps
 import com.marco90.mlfilemanager.net.RemoteDevice
 import kotlinx.coroutines.delay
 import java.net.InetSocketAddress
@@ -166,6 +168,7 @@ fun HomeScreen(nav: Nav) {
             }
         }
 
+        PendingTransfers()
         ExtraVolumes(nav, changed, s.binaryUnits)
         SavedServers(nav)
 
@@ -192,6 +195,33 @@ fun HomeScreen(nav: Nav) {
                     }
                     repeat(3 - rowCats.size) { Spacer(Modifier.weight(1f)) }
                 }
+            }
+        }
+    }
+}
+
+/** Trasferimenti rimasti a metà: si riprendono da dove erano arrivati. */
+@Composable
+private fun PendingTransfers() {
+    val ctx = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val all by Pending.list.collectAsStateWithLifecycle()
+    val running by Pending.running.collectAsStateWithLifecycle()
+    all.filter { it.id !in running }.forEach { p ->
+        val count = if (p.upload) p.sources.size else p.items.size
+        val first = if (p.upload) File(p.sources.firstOrNull().orEmpty()).name else p.items.firstOrNull()?.name.orEmpty()
+        Column(
+            Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp))
+                .background(cs.primaryContainer).padding(16.dp)
+        ) {
+            Text("${p.title} interrotto", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = cs.onPrimaryContainer)
+            Text(
+                (if (count == 1) "«$first»" else "$count elementi") + (if (p.upload) " verso " else " da ") + p.device.name,
+                style = MaterialTheme.typography.bodySmall, color = cs.onPrimaryContainer, maxLines = 2, overflow = TextOverflow.Ellipsis
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                Button(onClick = { RemoteOps.resume(ctx, p) }) { Text("Riprendi") }
+                TextButton(onClick = { Pending.discard(p) }) { Text("Elimina") }
             }
         }
     }

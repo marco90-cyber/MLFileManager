@@ -246,11 +246,12 @@ private fun ProgressDialog() {
     val job = jobs.first()
     AlertDialog(
         onDismissRequest = { Jobs.showDialog.value = false },
-        title = { Text(job.title + if (job.paused) " · in pausa" else "") },
+        title = { Text(job.title + if (job.paused) " · in pausa" else if (job.waiting) " · in attesa" else "") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val small = MaterialTheme.typography.bodySmall
                 val soft = MaterialTheme.colorScheme.onSurfaceVariant
+                if (job.waiting) Text("Il server non risponde. Riparto da solo appena torna.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                 if (job.preparing) Text("Preparazione…", style = MaterialTheme.typography.bodyMedium)
                 if (job.total > 0) {
                     Text("Totale ${(job.fraction * 100).toInt()}%", style = MaterialTheme.typography.titleMedium)
@@ -263,7 +264,7 @@ private fun ProgressDialog() {
                     if (job.totalFiles > 0) add("${job.files} di ${job.totalFiles} file")
                 }
                 if (parts.isNotEmpty()) Text(parts.joinToString(" · "), style = small, color = soft)
-                if (job.speed > 0 && !job.paused) Text(
+                if (job.speed > 0 && !job.paused && !job.waiting) Text(
                     "${formatSize(job.speed, binary)}/s" + if (job.eta >= 0) " · ${Transfers.etaText(job.eta)} rimanenti in totale" else "",
                     style = small, color = soft
                 )

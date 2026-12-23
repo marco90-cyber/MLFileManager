@@ -29,6 +29,7 @@ import com.marco90.mlfilemanager.data.JobTracker
 import com.marco90.mlfilemanager.data.Jobs
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
@@ -36,6 +37,9 @@ import java.time.Duration
 import kotlin.coroutines.coroutineContext
 
 data class RemoteLogin(val user: String, val password: String)
+
+/** Password sbagliata: inutile aspettare o riprovare. */
+class LoginException(message: String) : IOException(message)
 
 data class RemoteItem(val name: String, val path: String, val isDir: Boolean, val size: Long, val modified: Long)
 
@@ -94,7 +98,7 @@ object RemoteFtp {
         if (!FTPReply.isPositiveCompletion(c.replyCode)) { safeClose(c); throw IOException("${d.name} ha rifiutato la connessione") }
         try { c.sendCommand("OPTS UTF8 ON") } catch (_: Exception) { }
         val user = login.user.ifBlank { "anonymous" }
-        if (!c.login(user, login.password)) { safeClose(c); throw IOException("Nome utente o password errati") }
+        if (!c.login(user, login.password)) { safeClose(c); throw LoginException("Nome utente o password errati") }
         c.soTimeout = 30000
         c.enterLocalPassiveMode()
         c.setFileType(FTP.BINARY_FILE_TYPE)
@@ -164,18 +168,24 @@ object RemoteOps {
     private val _changed = MutableStateFlow(0)
     val changed: StateFlow<Int> = _changed
 
-    private fun launch(title: String, block: suspend (JobTracker) -> String?) {
+    private fun launch(title: String, pendingId: Long?, block: suspend (JobTracker) -> String?) {
         val tracker = Jobs.begin(title)
+        pendingId?.let { Pending.setRunning(it, true) }
         val j = scope.launch(start = CoroutineStart.LAZY) {
             var msg: String? = null
             try {
                 msg = block(tracker)
+                pendingId?.let { Pending.remove(it) }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 msg = "Trasferimento annullato"
+                // Annullato dall'utente: non si ripropone
+                pendingId?.let { id -> Pending.list.value.firstOrNull { it.id == id }?.let { Pending.discard(it) } }
             } catch (e: Exception) {
                 AppLog.e("Rete", "$title non riuscito", e)
-                msg = "Errore: ${e.message ?: e.javaClass.simpleName}"
+                msg = "Errore: ${e.message ?: e.javaClass.simpleName}" +
+                    if (pendingId != null) ". Puoi toccare «Riprendi» nella home" else ""
             } finally {
+                pendingId?.let { Pending.setRunning(it, false) }
                 tracker.finish(msg)
             }
             _changed.value++
@@ -186,28 +196,96 @@ object RemoteOps {
         j.start()
     }
 
-    /** Una connessione che si può rifare se cade. */
-    private class Conn(private val d: RemoteDevice, private val login: RemoteLogin) {
+    /** Una connessione che si può rifare se cade, anche se il server ha cambiato indirizzo. */
+    private class Conn(var d: RemoteDevice, private val login: RemoteLogin) {
         private var c: FTPClient? = null
-        fun get(): FTPClient = c ?: RemoteFtp.connect(d, login).also { c = it }
-        fun close() { c?.let { RemoteFtp.safeClose(it) }; c = null }
+        private var searching = false
+
+        fun get(): FTPClient = c?.takeIf { it.isConnected } ?: RemoteFtp.connect(d, login).also { c = it }
+
+        /** Mentre si aspetta: cerca in rete lo stesso dispositivo (il suo IP può cambiare). */
+        fun search() {
+            val ctx = Jobs.app ?: return
+            if (d.manual) return
+            if (!searching) { Discovery.start(ctx); searching = true }
+            Discovery.devices.value.firstOrNull { it.key == d.key }?.let { d = it }
+        }
+
+        fun stopSearch() { if (searching) { Discovery.stop(); searching = false } }
+
+        fun drop() {
+            val old = c ?: return
+            c = null
+            try { old.disconnect() } catch (_: Exception) { }
+        }
+
+        fun close() { stopSearch(); c?.let { RemoteFtp.safeClose(it) }; c = null }
     }
 
-    /** Se il collegamento cade, ci riprova (con una connessione nuova) prima di arrendersi. */
-    private suspend fun <T> retry(conn: Conn, job: JobTracker, block: suspend (FTPClient) -> T): T {
-        var attempt = 1
+    /**
+     * Esegue [block] sul server. Se il server non è raggiungibile e [wait] è vero, resta in attesa
+     * finché torna (o si annulla). Se invece risponde ma l'operazione fallisce, dopo alcuni
+     * tentativi senza progressi si arrende. [mark] dice fin dove si è arrivati.
+     */
+    private suspend fun <T> retry(conn: Conn, job: JobTracker, wait: Boolean = true, mark: () -> Long = { 0L }, block: suspend (FTPClient) -> T): T {
+        var fails = 0
+        var unreachable = 0
+        var best = 0L
         while (true) {
-            try {
-                return block(conn.get())
+            job.gate()
+            if (!coroutineContext.isActive) throw kotlinx.coroutines.CancellationException()
+            val c = try {
+                conn.get()
+            } catch (e: LoginException) {
+                throw e
             } catch (e: IOException) {
-                if (attempt >= 4) throw e
-                AppLog.w("Rete", "Collegamento interrotto, riprovo ($attempt): ${e.message}")
-                conn.close()
-                job.restartFile()
-                delay(2000L * attempt)
-                attempt++
+                if (!wait && ++unreachable >= 4) throw e
+                job.waiting(true)
+                conn.search()
+                delay(5000)
+                continue
+            }
+            job.waiting(false)
+            conn.stopSearch()
+            try {
+                return block(c)
+            } catch (e: IOException) {
+                conn.drop()
+                if (mark() > best) { best = mark(); fails = 0 }
+                if (++fails >= 4) throw e
+                AppLog.w("Rete", "Trasferimento interrotto, riprovo ($fails): ${e.message}")
+                delay(2000L * fails)
             }
         }
+    }
+
+    /** Se per 30 secondi non passa nulla (cavo staccato, Wi-Fi sparito) chiude lo stream, così si riprova. */
+    private suspend fun <T> watched(job: JobTracker, stream: java.io.Closeable, block: suspend (alive: () -> Unit) -> T): T = coroutineScope {
+        val last = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
+        var finished = false
+        val dog = launch(Dispatchers.IO) {
+            try {
+                while (true) {
+                    delay(2000)
+                    if (job.paused) last.set(System.currentTimeMillis())
+                    else if (System.currentTimeMillis() - last.get() > 30_000) break
+                }
+            } finally {
+                if (!finished) try { stream.close() } catch (_: Exception) { }
+            }
+        }
+        try {
+            block { last.set(System.currentTimeMillis()) }
+        } finally {
+            finished = true
+            dog.cancel()
+        }
+    }
+
+    /** Dimensione di un file sul server, -1 se non c'è o il server non la dice. */
+    private fun remoteSize(c: FTPClient, path: String): Long {
+        val code = c.sendCommand("SIZE", path)
+        return if (code == 213) c.replyString.trim().substringAfter(' ').trim().toLongOrNull() ?: -1L else -1L
     }
 
     private class Entry(val item: RemoteItem, val children: List<Entry>)
@@ -220,105 +298,222 @@ object RemoteOps {
     private fun bytesOf(e: Entry): Long = if (e.item.isDir) e.children.sumOf { bytesOf(it) } else e.item.size.coerceAtLeast(0)
     private fun filesOf(e: Entry): Int = if (e.item.isDir) e.children.sumOf { filesOf(it) } else 1
 
+    private fun newPending(d: RemoteDevice, login: RemoteLogin, upload: Boolean, deleteAfter: Boolean, sources: List<String>, items: List<RemoteItem>, dest: String): PendingTransfer {
+        // La password si scrive nel trasferimento in sospeso solo se l'utente l'ha già salvata
+        val saved = Jobs.app?.let { ctx -> DeviceStore.saved(ctx).any { it.device.key == d.key && it.login != null } } == true
+        return PendingTransfer(System.currentTimeMillis(), upload, d, if (saved) login else null, deleteAfter, sources, items, dest)
+            .also { Pending.save(it) }
+    }
+
+    /** Riprende un trasferimento rimasto a metà. */
+    fun resume(ctx: Context, p: PendingTransfer) {
+        if (p.id in Pending.running.value) return
+        val login = p.login ?: DeviceStore.login(ctx, p.device)
+        if (login == null) { FileOps.post("Collegati prima a ${p.device.name}, poi tocca di nuovo «Riprendi»"); return }
+        // Se nel frattempo il server è stato ricollegato con un altro indirizzo, si usa quello nuovo
+        val device = DeviceStore.saved(ctx).firstOrNull { it.device.key == p.device.key }?.device ?: p.device
+        val now = p.copy(device = device)
+        Pending.save(now)
+        if (now.upload) runUpload(now, login) else runDownload(now, login)
+    }
+
     /** Scarica file e cartelle dal dispositivo nella cartella [dest] del telefono. */
-    fun download(d: RemoteDevice, login: RemoteLogin, items: List<RemoteItem>, dest: File, done: ((List<File>) -> Unit)? = null) =
-        launch("Download in corso") { job ->
+    fun download(d: RemoteDevice, login: RemoteLogin, items: List<RemoteItem>, dest: File, done: ((List<File>) -> Unit)? = null) {
+        if (done == null) {
+            runDownload(newPending(d, login, false, false, emptyList(), items, dest.absolutePath), login)
+            return
+        }
+        // Apertura di un file: nessuna ripresa e niente attese infinite
+        launch("Apertura in corso", null) { job ->
             val conn = Conn(d, login)
             val out = ArrayList<File>()
             try {
-                job.file("Calcolo dei file…", 0)
-                val tree = retry(conn, job) { c -> items.map { scan(c, it) } }
-                job.totals(tree.sumOf { bytesOf(it) }, tree.sumOf { filesOf(it) })
-                for (e in tree) out += downloadRec(conn, d, e, dest, job)
+                job.totals(items.sumOf { it.size.coerceAtLeast(0) }, items.size)
+                for (it in items) {
+                    val target = uniqueFile(dest, it.name)
+                    fetch(conn, job, Entry(it, emptyList()), target, File(dest, ".${target.name}.part"), wait = false)
+                    out += target
+                }
             } finally { conn.close() }
-            out.forEach { Net.scan(it) }
-            if (done != null) { withContext(Dispatchers.Main) { done(out) }; null }
-            else if (items.size == 1) "Scaricato «${items[0].name}» da ${d.name}" else "Scaricati ${items.size} elementi da ${d.name}"
+            withContext(Dispatchers.Main) { done(out) }
+            null
+        }
+    }
+
+    private fun runDownload(start: PendingTransfer, login: RemoteLogin) =
+        launch("Download in corso", start.id) { job ->
+            var p = start
+            val dest = File(p.dest)
+            val conn = Conn(p.device, login)
+            try {
+                job.file("Calcolo dei file…", 0)
+                val tree = retry(conn, job) { c -> p.items.map { scan(c, it) } }
+                job.totals(tree.sumOf { bytesOf(it) }, tree.sumOf { filesOf(it) })
+                if (!dest.isDirectory && !dest.mkdirs()) throw IOException("La cartella di destinazione non c'è più")
+                // I nomi si decidono una volta sola: riprendendo si continua negli stessi
+                val names = p.names ?: run {
+                    val used = HashSet<String>()
+                    p.items.map { item -> freeName(item.name) { it in used || File(dest, it).exists() }.also { used += it } }
+                }
+                if (p.names == null) { p = p.copy(names = names); Pending.save(p) }
+                val journal = Pending.journal(p.id)
+                tree.forEachIndexed { i, e -> downloadRec(conn, job, p.id, journal, e, File(dest, names[i])) }
+            } finally { conn.close() }
+            p.names?.forEach { Net.scan(File(dest, it)) }
+            if (p.items.size == 1) "Scaricato «${p.items[0].name}» da ${p.device.name}" else "Scaricati ${p.items.size} elementi da ${p.device.name}"
         }
 
-    private suspend fun downloadRec(conn: Conn, d: RemoteDevice, e: Entry, dest: File, job: JobTracker): File {
+    private suspend fun downloadRec(conn: Conn, job: JobTracker, id: Long, journal: Set<String>, e: Entry, target: File) {
         if (!coroutineContext.isActive) throw kotlinx.coroutines.CancellationException()
-        val item = e.item
-        if (item.isDir) {
-            val dir = uniqueFile(dest, item.name)
-            if (!dir.mkdirs()) throw IOException("Impossibile creare ${item.name}")
-            e.children.forEach { downloadRec(conn, d, it, dir, job) }
-            return dir
+        if (e.item.isDir) {
+            if (!target.isDirectory && !target.mkdirs()) throw IOException("Impossibile creare ${target.name}")
+            e.children.forEach { downloadRec(conn, job, id, journal, it, File(target, it.item.name)) }
+            return
         }
-        val target = uniqueFile(dest, item.name)
-        val part = File(dest, ".${target.name}.part")
+        val key = "D ${e.item.path}"
+        if (key in journal && target.isFile && target.length() == e.item.size) {
+            job.skip(e.item.name, e.item.size, 1)
+            return
+        }
+        // Un file con lo stesso nome comparso nel frattempo non si sovrascrive
+        val real = if (target.exists()) uniqueFile(target.parentFile!!, target.name) else target
+        fetch(conn, job, e, real, File(target.parentFile, ".${target.name}.$id.part"), wait = true)
+        Pending.note(id, key)
+    }
+
+    /** Scarica un file nel parziale [part], continuando da dove era arrivato. */
+    private suspend fun fetch(conn: Conn, job: JobTracker, e: Entry, target: File, part: File, wait: Boolean) {
+        val item = e.item
         job.file(item.name, item.size)
-        retry(conn, job) { c ->
-            job.gate()
-            val h = Transfers.begin(item.name, "Rete", true, d.name, item.size)
+        retry(conn, job, wait, mark = { part.length() }) { c ->
+            if (part.length() > item.size) part.delete()
+            val offset = part.length()
+            job.at(offset)
+            val h = Transfers.begin(item.name, "Rete", true, conn.d.name, item.size - offset)
             try {
-                val input = c.retrieveFileStream(item.path) ?: throw IOException("Impossibile scaricare ${item.name}")
-                input.use { ins ->
-                    FileOutputStream(part).use { os ->
-                        ins.pump(os) { r -> coroutineContext.ensureActive(); job.gate(); h.add(r.toLong()); job.bytes(r.toLong()) }
+                if (offset < item.size || item.size == 0L) {
+                    c.restartOffset = offset
+                    val input = c.retrieveFileStream(item.path) ?: throw IOException("Impossibile scaricare ${item.name}")
+                    watched(job, input) { alive ->
+                        input.use { ins ->
+                            FileOutputStream(part, offset > 0).use { os ->
+                                ins.pump(os) { r ->
+                                    coroutineContext.ensureActive(); job.gate(); alive()
+                                    h.add(r.toLong()); job.bytes(r.toLong())
+                                }
+                            }
+                        }
                     }
+                    if (!c.completePendingCommand()) throw IOException("Download di ${item.name} non completato")
                 }
-                if (!c.completePendingCommand()) throw IOException("Download di ${item.name} non completato")
+                if (part.length() < item.size) throw IOException("Download di ${item.name} incompleto")
                 if (!part.renameTo(target)) throw IOException("Impossibile salvare ${item.name}")
                 if (item.modified > 0) target.setLastModified(item.modified)
                 h.end(true)
             } catch (ex: Exception) {
-                part.delete()
                 h.end(false)
+                // Senza ripresa il file a metà non serve
+                if (!wait) part.delete()
                 throw ex
             }
         }
         job.fileDone()
-        return target
     }
 
     /** Invia file e cartelle del telefono nella cartella [remoteDir] del dispositivo. */
     fun upload(d: RemoteDevice, login: RemoteLogin, files: List<File>, remoteDir: String, deleteAfter: Boolean = false) =
-        launch(if (deleteAfter) "Spostamento in corso" else "Invio in corso") { job ->
-            val conn = Conn(d, login)
+        runUpload(newPending(d, login, true, deleteAfter, files.map { it.absolutePath }, emptyList(), remoteDir), login)
+
+    private fun runUpload(start: PendingTransfer, login: RemoteLogin) =
+        launch(if (start.deleteAfter) "Spostamento in corso" else "Invio in corso", start.id) { job ->
+            var p = start
+            val files = p.sources.map { File(it) }
+            files.firstOrNull { !it.exists() }?.let { throw IOException("«${it.name}» non c'è più sul telefono") }
+            val conn = Conn(p.device, login)
+            // File arrivati per intero: in uno spostamento si cancellano solo questi
+            val sent = ArrayList<File>()
             try {
                 var bytes = 0L
                 var count = 0
                 files.forEach { f -> f.walkTopDown().forEach { if (it.isFile) { bytes += it.length(); count++ } } }
                 job.totals(bytes, count)
-                val existing = retry(conn, job) { c -> RemoteFtp.list(c, remoteDir).map { it.name }.toMutableSet() }
-                for (f in files) {
-                    val name = freeName(f.name) { it in existing }
-                    existing += name
-                    uploadRec(conn, d, f, RemoteFtp.join(remoteDir, name), job)
+                val names = p.names ?: retry(conn, job) { c ->
+                    val existing = RemoteFtp.list(c, p.dest).map { it.name }.toMutableSet()
+                    files.map { f -> freeName(f.name) { it in existing }.also { existing += it } }
                 }
+                if (p.names == null) { p = p.copy(names = names); Pending.save(p) }
+                val journal = Pending.journal(p.id)
+                files.forEachIndexed { i, f -> uploadRec(conn, job, p.id, journal, f, RemoteFtp.join(p.dest, names[i]), sent) }
             } finally { conn.close() }
-            if (deleteAfter) files.forEach { it.deleteRecursively(); Net.scan(it) }
-            val verb = if (deleteAfter) "Spostat" else "Inviat"
-            if (files.size == 1) "${verb}o «${files[0].name}» su ${d.name}" else "${verb}i ${files.size} elementi su ${d.name}"
+            if (p.deleteAfter) {
+                sent.forEach { it.delete(); Net.scan(it) }
+                // Poi le cartelle rimaste vuote (file aggiunti nel frattempo restano dove sono)
+                files.filter { it.isDirectory }.forEach { root -> root.walkBottomUp().filter { it.isDirectory }.forEach { it.delete() } }
+            }
+            val verb = if (p.deleteAfter) "Spostat" else "Inviat"
+            if (files.size == 1) "${verb}o «${files[0].name}» su ${p.device.name}" else "${verb}i ${files.size} elementi su ${p.device.name}"
         }
 
-    private suspend fun uploadRec(conn: Conn, d: RemoteDevice, f: File, remote: String, job: JobTracker) {
+    private suspend fun uploadRec(conn: Conn, job: JobTracker, id: Long, journal: Set<String>, f: File, remote: String, sent: MutableList<File>) {
         if (!coroutineContext.isActive) throw kotlinx.coroutines.CancellationException()
         if (f.isDirectory) {
             retry(conn, job) { c -> c.makeDirectory(remote) }
             val children = f.listFiles() ?: throw IOException("Impossibile leggere ${f.name}")
-            children.forEach { uploadRec(conn, d, it, RemoteFtp.join(remote, it.name), job) }
+            children.forEach { uploadRec(conn, job, id, journal, it, RemoteFtp.join(remote, it.name), sent) }
             return
         }
-        job.file(f.name, f.length())
-        retry(conn, job) { c ->
-            job.gate()
-            val h = Transfers.begin(f.name, "Rete", false, d.name, f.length())
+        val length = f.length()
+        if ("D $remote" in journal && retry(conn, job) { c -> remoteSize(c, remote) } == length) {
+            job.skip(f.name, length, 1)
+            sent += f
+            return
+        }
+        var started = "S $remote" in journal
+        var reached = 0L
+        var noResume = false
+        job.file(f.name, length)
+        retry(conn, job, mark = { reached }) { c ->
+            var offset = if (started && !noResume) remoteSize(c, remote) else 0L
+            if (offset < 0 || offset > length) offset = 0
+            reached = offset
+            job.at(offset)
+            val h = Transfers.begin(f.name, "Rete", false, conn.d.name, length - offset)
             try {
-                val os = c.storeFileStream(remote) ?: throw IOException("${d.name} non accetta il file ${f.name}")
-                os.use { out ->
-                    FileInputStream(f).use { ins ->
-                        ins.pump(out) { r -> coroutineContext.ensureActive(); job.gate(); h.add(r.toLong()); job.bytes(r.toLong()) }
+                if (offset < length || length == 0L) {
+                    c.restartOffset = offset
+                    val os = c.storeFileStream(remote) ?: run {
+                        noResume = offset > 0 // server senza ripresa: il prossimo tentativo riparte da capo
+                        throw IOException("${conn.d.name} non accetta il file ${f.name}")
                     }
+                    if (!started) { Pending.note(id, "S $remote"); started = true }
+                    watched(job, os) { alive ->
+                        os.use { out ->
+                            FileInputStream(f).use { ins ->
+                                var left = offset
+                                while (left > 0) {
+                                    val n = ins.skip(left)
+                                    if (n <= 0) throw IOException("Impossibile leggere ${f.name}")
+                                    left -= n
+                                }
+                                ins.pump(out) { r ->
+                                    coroutineContext.ensureActive(); job.gate(); alive()
+                                    h.add(r.toLong()); job.bytes(r.toLong())
+                                }
+                            }
+                        }
+                    }
+                    if (!c.completePendingCommand()) throw IOException("Invio di ${f.name} non completato")
+                    val arrived = remoteSize(c, remote)
+                    if (arrived >= 0 && arrived != length) throw IOException("Invio di ${f.name} incompleto")
                 }
-                if (!c.completePendingCommand()) throw IOException("Invio di ${f.name} non completato")
                 h.end(true)
             } catch (e: Exception) {
                 h.end(false)
                 throw e
             }
         }
+        Pending.note(id, "D $remote")
+        sent += f
         job.fileDone()
     }
 

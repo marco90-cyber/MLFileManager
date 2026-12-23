@@ -6,6 +6,7 @@ import com.marco90.mlfilemanager.data.AppSettings
 import com.marco90.mlfilemanager.data.Jobs
 import com.marco90.mlfilemanager.data.Volumes
 import com.marco90.mlfilemanager.net.Net
+import com.marco90.mlfilemanager.net.Pending
 
 /** Preparazione comune: vale anche quando parte solo un servizio (es. all'accensione). */
 class MLApp : Application() {
@@ -15,5 +16,6 @@ class MLApp : Application() {
         Volumes.init(this)
         Jobs.init(this)
         Net.init(this)
+        Pending.init(this)
     }
 }
