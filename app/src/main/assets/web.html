@@ -1,0 +1,535 @@
+<!doctype html>
+<!--
+  MLFileManager - GPL-3.0 (vedi LICENSE).
+  Pagina File derivata dal pannello web di Homedroid (app/src/main/assets/dashboard.html, commit 8098b38),
+  https://github.com/sudiptacmd/homedroid - di Sudipta Goswami, GPL-3.0.
+  Modificata per MLFileManager il 23 dicembre 2026.
+-->
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>MLFileManager</title>
+<script>document.documentElement.dataset.skin = matchMedia('(prefers-color-scheme: dark)').matches ? 'homedroid-dark' : 'homedroid-light';</script>
+<style>
+/* Design tokens. Colour tokens come from the active theme (see Themes below); the rest follow the Customize panel. */
+:root {
+  --fscale: 1; --fs: var(--fscale); --lh: 1.5; --hw: 650; --pad: 24px; --gap: 16px; --row-h: 68px;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px;
+  --text-xs: calc(12px * var(--fs)); --text-sm: calc(13px * var(--fs)); --text-base: calc(14px * var(--fs)); --text-lg: calc(16px * var(--fs)); --text-xl: calc(20px * var(--fs)); --text-2xl: calc(28px * var(--fs)); --text-3xl: calc(32px * var(--fs));
+  --ff-system: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --ff-humanist: Seravek, "Gill Sans Nova", "Gill Sans", Ubuntu, Calibri, "Segoe UI", "DejaVu Sans", sans-serif;
+  --ff-geometric: Avenir, "Avenir Next", Montserrat, "Century Gothic", "URW Gothic", "Segoe UI", system-ui, sans-serif;
+  --ff-rounded: ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", Nunito, Quicksand, "Varela Round", system-ui, sans-serif;
+  --ff-serif: Charter, "Bitstream Charter", "Iowan Old Style", "Sitka Text", Cambria, Georgia, serif;
+  --ff-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --font-sans: var(--ff-system); --font-head: var(--font-sans); --font-mono: var(--ff-mono);
+  --duration-fast: 120ms; --duration-normal: 200ms; --radius-lg: 16px; --r: 12px; --r-sm: 8px; --ease: cubic-bezier(.2,.7,.3,1);
+}
+:root, [data-skin] {
+  --hover: color-mix(in srgb, var(--text) 8%, var(--surface));
+  --accent-2: color-mix(in srgb, var(--accent) 80%, var(--text));
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  --ok-soft: color-mix(in srgb, var(--ok) 12%, var(--surface)); --warn-soft: color-mix(in srgb, var(--warn) 12%, var(--surface)); --bad-soft: color-mix(in srgb, var(--bad) 12%, var(--surface));
+  --k-video-bg: color-mix(in srgb, var(--k-video) 14%, var(--surface)); --k-image-bg: color-mix(in srgb, var(--k-image) 14%, var(--surface));
+  --k-audio-bg: color-mix(in srgb, var(--k-audio) 14%, var(--surface)); --k-archive-bg: color-mix(in srgb, var(--k-archive) 14%, var(--surface));
+  --chart-1: var(--accent); --chart-2: var(--ok); --chart-3: var(--warn); --chart-4: var(--bad);
+}
+:root, [data-skin="homedroid-light"] { color-scheme: light; --bg: #f6f7f9; --surface: #ffffff; --surface-2: #fafbfc; --line: #e3e6eb; --line-2: #7d879a; --text: #15171c; --text-2: #4b5261; --muted: #596375; --accent: #4f46e5; --on-accent: #ffffff; --ok: #137035; --warn: #a84b08; --bad: #c62828; --on-danger: #ffffff; --code: #f1f3f6; --term-bg: #16181d; --term-fg: #e8eaf0; }
+[data-skin="homedroid-dark"] { color-scheme: dark; --bg: #101114; --surface: #18191e; --surface-2: #1e2026; --line: #30333d; --line-2: #6b7485; --text: #f0f1f5; --text-2: #b4bac6; --muted: #a0a8b8; --accent: #a6a2ff; --on-accent: #0a0d14; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --on-danger: #101114; --code: #10131a; --term-bg: #101114; --term-fg: #f0f1f5; }
+:root, [data-skin="homedroid-light"], [data-skin="paper"], [data-skin="solar"], [data-skin="contrast-light"], [data-skin="lavender"], [data-skin="el-capitane"] { --shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.06); --pop: 0 12px 32px rgba(16,24,40,.16); --k-video: #7c3aed; --k-image: #137035; --k-audio: #8c5300; --k-archive: #b3261e; }
+[data-skin="homedroid-dark"], [data-skin="oled"], [data-skin="midnight"], [data-skin="forest"], [data-skin="ember"], [data-skin="nordic"], [data-skin="contrast-dark"], [data-skin="terminal"], [data-skin="el-capitane-dark"] { --shadow: none; --pop: 0 12px 32px rgba(0,0,0,.5); --k-video: #a78bfa; --k-image: #4ade80; --k-audio: #fbbf24; --k-archive: #f87171; }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font-size: calc(14px * var(--fs)); line-height: var(--lh); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+button, input, select, textarea { font: inherit; color: inherit; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+svg.i { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.hidden { display: none !important; }
+/* A viewer login is read-only: the phone refuses every other request; this only hides what it would refuse. */
+html[data-role="viewer"] .nav a[data-tab]:not([data-tab="overview"]):not([data-tab="modules"]):not([data-tab="deploys"]),
+html[data-role="viewer"] .ng:not(:has(a[data-tab="overview"], a[data-tab="modules"], a[data-tab="deploys"])),
+html[data-role="viewer"] [data-nodewrap], html[data-role="viewer"] #commandOpen { display: none !important; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--font-mono); font-size: calc(12.5px * var(--fs)); }
+.sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+:focus { outline-color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+
+main { margin: 0 auto; padding: 28px clamp(16px, 4vw, 40px) 48px; max-width: 1180px; width: 100%; }
+.page-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+.page-head h1 { font-size: calc(22px * var(--fs)); line-height: 1.2; margin: 0; letter-spacing: -.02em; font-weight: 650; }
+.page-head .sub { color: var(--muted); font-size: calc(13px * var(--fs)); margin-top: 2px; }
+/* Building blocks */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); min-width: 0; }
+.pad { padding: 16px; }
+.row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.grow { flex: 1; min-width: 0; }
+.grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: var(--r-sm); border: 1px solid var(--line-2); background: var(--surface); color: var(--text); font-weight: 550; font-size: calc(13.5px * var(--fs)); cursor: pointer; white-space: nowrap; transition: background .12s, border-color .12s, color .12s; text-decoration: none !important; }
+.btn:hover { background: var(--hover); }
+.btn:active { transform: translateY(.5px); }
+.btn:disabled { opacity: .5; cursor: default; pointer-events: none; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.primary:hover { background: var(--accent-2); border-color: var(--accent-2); }
+.btn.danger { color: var(--bad); }
+.btn.danger.solid { background: var(--bad); border-color: var(--bad); color: #fff; }
+.btn.warn { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
+.btn.warn:hover { background: color-mix(in srgb, var(--warn) 20%, var(--surface)); }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--text-2); }
+.btn.ghost:hover { background: var(--hover); color: var(--text); }
+.btn.ghost.danger { color: var(--bad); }
+.btn.icon { width: 34px; padding: 0; }
+.btn.sm { height: 30px; font-size: calc(13px * var(--fs)); padding: 0 10px; }
+.btn.sm.icon { width: 30px; padding: 0; }
+.btn svg.i { width: 16px; height: 16px; }
+.btn .spinner { width: 14px; height: 14px; border-width: 2px; }
+.section-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; margin: 28px 0 10px; }
+.section-head h2 { margin: 0; }
+.section-head .acts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+
+input, select, textarea { width: 100%; background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r-sm); padding: 7px 10px; min-height: 36px; transition: border-color .12s, box-shadow .12s; }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 2px; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+input[type="checkbox"] { width: 16px; height: 16px; min-height: 0; accent-color: var(--accent); margin: 0; flex: none; }
+label.field { display: flex; flex-direction: column; gap: 5px; font-size: calc(12.5px * var(--fs)); font-weight: 550; color: var(--text-2); }
+.hint { font-size: calc(12.5px * var(--fs)); color: var(--muted); }
+.meter { height: 6px; border-radius: 99px; background: var(--code); overflow: hidden; }
+.meter > i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .4s var(--ease); }
+.meter.ok > i { background: var(--ok); } .meter.warn > i { background: var(--warn); } .meter.bad > i { background: var(--bad); }
+.empty { padding: 36px 16px; text-align: center; color: var(--muted); }
+.empty svg.i { width: 28px; height: 28px; margin-bottom: 6px; opacity: .6; }
+.skeleton { background: var(--code); border-radius: var(--r-sm); min-height: 16px; animation: pulse 1.4s ease-in-out infinite; }
+.spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line-2); border-top-color: var(--accent); animation: spin .8s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.job-head { display: flex; align-items: center; gap: 10px; padding: 12px 12px 12px 16px; }
+/* Files */
+.toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.toolbar select { width: auto; max-width: 100%; font-weight: 550; }
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: calc(13.5px * var(--fs)); padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.crumbs a { color: var(--text-2); padding: 2px 6px; border-radius: 6px; cursor: pointer; }
+.crumbs a:last-child { color: var(--text); font-weight: 600; }
+.crumbs a:hover { background: var(--hover); text-decoration: none; }
+.crumbs .sep { color: var(--line-2); }
+.ftable { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.ftable th { text-align: left; font-size: calc(12px * var(--fs)); font-weight: 600; color: var(--muted); padding: 8px 14px; border-bottom: 1px solid var(--line); user-select: none; white-space: nowrap; }
+.ftable th[data-sort] { cursor: pointer; }
+.ftable th[data-sort]:hover { color: var(--text); }
+.ftable td { padding: 6px 14px; border-top: 1px solid var(--line); height: 48px; vertical-align: middle; }
+.ftable tbody tr:first-child td { border-top: 0; }
+.ftable tbody tr:hover { background: var(--surface-2); }
+.ftable .c-size { width: 100px; text-align: right; color: var(--muted); font-size: calc(13px * var(--fs)); font-variant-numeric: tabular-nums; }
+.ftable .c-date { width: 180px; text-align: right; color: var(--muted); font-size: calc(13px * var(--fs)); font-variant-numeric: tabular-nums; }
+.ftable .c-acts { width: 150px; text-align: right; padding-right: 8px; }
+.fname { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.fname a { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.fname a:hover { color: var(--accent); text-decoration: none; }
+.ficon { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; flex: none; background: var(--code); color: var(--muted); }
+.ficon svg.i { width: 16px; height: 16px; }
+.ficon.dir { background: var(--accent-soft); color: var(--accent); }
+.ficon.video { background: var(--k-video-bg); color: var(--k-video); } .ficon.image { background: var(--k-image-bg); color: var(--k-image); }
+.ficon.audio { background: var(--k-audio-bg); color: var(--k-audio); } .ficon.archive { background: var(--k-archive-bg); color: var(--k-archive); }
+.ftable .acts { display: inline-flex; gap: 2px; opacity: 0; transition: opacity .1s; }
+.ftable tr:hover .acts, .ftable tr:focus-within .acts { opacity: 1; }
+@media (hover: none) { .ftable .acts { opacity: 1; } }
+.drop { position: relative; }
+.drop.over::after { content: "Lascia qui per caricare"; position: absolute; inset: 6px; border: 2px dashed var(--accent); border-radius: var(--r); background: var(--accent-soft); opacity: .92; display: grid; place-items: center; font-weight: 600; color: var(--accent); pointer-events: none; }
+.tray { margin-bottom: 12px; overflow: hidden; }
+.tray .up { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: calc(13px * var(--fs)); }
+.tray .up .meter { grid-column: 1 / -1; height: 4px; }
+@media (max-width: 640px) {
+  .ftable .c-date, .ftable .c-size, .ftable .acts .wide { display: none; }
+  /* Fixed layout gets confused by hidden columns; auto plus max-width: 0 still ellipsizes names. */
+  .ftable { table-layout: auto; }
+  .ftable td:first-child { width: 100%; max-width: 0; }
+  .ftable .c-acts { width: 46px; }
+  .ftable td { padding: 6px 8px 6px 12px; }
+  .toolbar .lbl { display: none; }
+}
+
+/* Overlays */
+dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--text); padding: 0; width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 32px); box-shadow: var(--pop); }
+dialog.wide { width: min(920px, calc(100vw - 32px)); }
+dialog::backdrop { background: rgba(8,10,14,.45); }
+dialog[open] { animation: pop .14s var(--ease); }
+@keyframes pop { from { opacity: 0; transform: translateY(6px) scale(.985); } }
+.dlg-head { display: flex; align-items: center; gap: 10px; padding: 16px 12px 6px 18px; }
+.dlg-head h3 { margin: 0; font-size: calc(16px * var(--fs)); font-weight: 650; flex: 1; }
+.dlg-body { padding: 6px 18px 4px; display: flex; flex-direction: column; gap: 12px; color: var(--text-2); }
+/* The confirm button comes first in the markup, so Enter confirms; it still shows on the right. */
+.dlg-foot { display: flex; flex-direction: row-reverse; gap: 8px; padding: 16px 18px; }
+.menu { position: fixed; z-index: 20; min-width: 190px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--pop); padding: 4px; animation: pop .1s var(--ease); }
+.menu button { display: flex; width: 100%; align-items: center; gap: 10px; padding: 8px 10px; border: 0; background: none; border-radius: 6px; cursor: pointer; text-align: left; font-size: calc(13.5px * var(--fs)); }
+.menu button:hover, .menu button:focus-visible { background: var(--hover); outline: none; }
+.menu button.danger { color: var(--bad); }
+.toasts { position: fixed; z-index: 30; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
+@media (max-width: 860px) { .toasts { bottom: calc(20px + env(safe-area-inset-bottom)); } }
+.toast { background: var(--text); color: var(--bg); padding: 9px 14px; border-radius: 10px; font-size: calc(13.5px * var(--fs)); box-shadow: var(--pop); animation: pop .14s var(--ease); max-width: calc(100vw - 32px); }
+.toast.bad { background: var(--bad); color: #fff; }
+
+.ftable th { background: var(--surface-2); padding: 12px 16px; }
+.ftable td { padding: 12px 16px; }
+.ftable tbody tr:hover { background: var(--surface-2); }
+.ftable th[data-sort] { cursor: pointer; }
+.crumbs { min-height: 56px; padding: 12px 16px; }
+.empty { padding: 48px 24px; line-height: 1.7; }
+.empty svg.i { color: var(--accent); opacity: 1; }
+.empty .btn { margin-top: 16px; }
+.dlg-head { padding: 24px 24px 16px; }
+.dlg-body { padding: 0 24px; gap: 16px; }
+.dlg-foot { padding: 24px; }
+dialog { border-radius: var(--radius-lg); }
+@media (max-width: 640px) { main { padding: 18px 12px 32px; } .crumbs a, .fname a { min-height: 44px; display: inline-flex; align-items: center; } .ftable .acts { opacity: 1; } }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 650; }
+footer { margin-top: 24px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.2h7.5A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></symbol>
+  <symbol id="i-audio" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></symbol>
+  <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9"/><path d="M10 13h4"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4"/><path d="M7 9l5-5 5 5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></symbol>
+  <symbol id="i-folder-plus" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.2h7.5A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><path d="M12 11v5M9.5 13.5h5"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+</svg>
+<main>
+  <div class="page-head"><div><h1>MLFileManager</h1><div class="sub">Sposta file tra questo dispositivo e il telefono.</div></div></div>
+  <div class="toolbar">
+    <span class="hint" id="fFree"></span>
+    <div class="grow"></div>
+    <button class="btn w" data-act="mkdir" title="Nuova cartella"><svg class="i"><use href="#i-folder-plus"/></svg><span class="lbl">Nuova cartella</span></button>
+    <button class="btn w" data-act="pickDir" title="Carica una cartella"><svg class="i"><use href="#i-folder"/></svg><span class="lbl">Carica cartella</span></button>
+    <button class="btn primary w" data-act="pickFiles"><svg class="i"><use href="#i-upload"/></svg>Carica</button>
+    <input type="file" id="fPick" multiple class="hidden">
+    <input type="file" id="fPickDir" webkitdirectory multiple class="hidden">
+  </div>
+  <div class="card tray hidden" id="fTray"></div>
+  <div class="card tray hidden" id="fXfer"></div>
+  <div class="card drop" id="fBox">
+    <div class="crumbs" id="fCrumbs" translate="no"></div>
+    <table class="ftable">
+      <thead><tr>
+        <th tabindex="0" data-sort="name">Nome</th><th class="c-size" tabindex="0" data-sort="size">Dimensione</th><th class="c-date" tabindex="0" data-sort="modified">Modificato</th><th class="c-acts"><span class="sr">Azioni</span></th>
+      </tr></thead>
+      <tbody id="fRows"></tbody>
+    </table>
+  </div>
+  <div class="hint" id="fHint" style="margin-top:10px">Trascina file o cartelle sull'elenco per caricarli nella cartella aperta. Le cartelle si scaricano in ZIP.</div>
+  <footer class="hint">MLFileManager · software libero GPL-3.0 · <a href="https://github.com/marco90-cyber/MLFileManager">sorgenti</a> · pagina derivata da <a href="https://github.com/sudiptacmd/homedroid">Homedroid</a></footer>
+</main>
+<dialog aria-labelledby="modalTitle" id="modal"><form method="dialog" id="modalForm"></form></dialog>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const icon = name => `<svg class="i"><use href="#i-${name}"/></svg>`;
+const join = (...p) => p.filter(Boolean).join('/');
+/** Replaces an element's HTML only when it changed, so polling doesn't redraw, lose hover or scroll. */
+function setHTML(el, html) {
+  if (el._html === html) return false;
+  el._html = html; el.innerHTML = html; return true;
+}
+function store(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} }
+function stored(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function toast(msg, bad = false) {
+  const t = document.createElement('div');
+  t.className = 'toast' + (bad ? ' bad' : ''); t.textContent = msg;
+  $('#toasts').append(t); setTimeout(() => t.remove(), bad ? 5000 : 2800);
+}
+/**
+ * A modal with optional checkboxes and one text field; resolves {checks, value}, or null if cancelled.
+ * Nested: when #modal is already open, the question opens its own transient <dialog> on
+ * document.body, so the sheet underneath keeps its form, its onclose handler and its state.
+ */
+function ask({title, text = '', html = '', confirm = 'OK', cancel = 'Annulla', locale = null, danger = false, checks = [], input = null}) {
+  const main = $('#modal'), nested = !!main?.open;
+  const langAttr = locale ? ` lang="${esc(locale)}" dir="${locale === 'ar' ? 'rtl' : 'ltr'}"` : '';
+  // #modal already carries aria-labelledby="modalTitle", so a nested question drops the id.
+  const markup = `<div${langAttr}>
+    <div class="dlg-head"><h3${nested ? '' : ' id="modalTitle"'}>${esc(title)}</h3></div>
+    <div class="dlg-body">
+      ${text ? `<div>${esc(text)}</div>` : ''}${html}
+      ${checks.map((c, i) => `<label class="check"><input type="checkbox" name="c${i}"><span>${esc(c.label)}${c.hint ? `<br><span class="hint">${esc(c.hint)}</span>` : ''}</span></label>`).join('')}
+      ${input ? `<label class="field">${esc(input.label)}<input name="value" value="${esc(input.value || '')}" placeholder="${esc(input.placeholder || '')}" type="${input.type || 'text'}" autocomplete="off" spellcheck="false"></label>` : ''}
+    </div>
+    <div class="dlg-foot">
+      <button class="btn ${danger ? 'danger solid' : 'primary'}" value="ok">${esc(confirm)}</button>
+      <button class="btn" value="cancel" formnovalidate>${esc(cancel)}</button>
+    </div></div>`;
+  // Nested questions render in the top layer above the open sheet instead of reusing #modal.
+  let dlg, form;
+  if (nested) {
+    dlg = document.createElement('dialog');
+    dlg.setAttribute('data-ask-nested', '');
+    dlg.innerHTML = `<form method="dialog">${markup}</form>`;
+    form = dlg.firstElementChild;
+    document.body.append(dlg);
+  } else {
+    dlg = main; form = $('#modalForm');
+    form.innerHTML = markup;
+  }
+  return new Promise(resolve => {
+    dlg.onclose = () => {
+      const result = dlg.returnValue !== 'ok' ? null : {
+        checks: checks.map((_, i) => form.elements['c' + i].checked),
+        value: input ? form.elements.value.value.trim() : '',
+      };
+      if (nested) dlg.remove();
+      resolve(result);
+    };
+    dlg.returnValue = '';
+    dlg.showModal();
+    const field = form.elements.value;
+    if (field) { field.focus(); field.select(); } else form.querySelector('.dlg-foot .btn:last-child').focus();
+  });
+}
+let menuEl = null, menuAnchor = null;
+function closeMenu(restore = false) { menuEl?.remove(); menuEl = null; if (restore) menuAnchor?.focus(); }
+function openMenu(anchor, items) {
+  closeMenu();
+  menuAnchor = anchor;
+  menuEl = document.createElement('div');
+  menuEl.className = 'menu'; menuEl.setAttribute('role', 'menu');
+  menuEl.innerHTML = items.map((it, i) => `<button role="menuitem" data-i="${i}" class="${it.danger ? 'danger' : ''}">${icon(it.icon)}${esc(it.label)}</button>`).join('');
+  document.body.append(menuEl);
+  const r = anchor.getBoundingClientRect(), w = menuEl.offsetWidth, h = menuEl.offsetHeight;
+  menuEl.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + 'px';
+  menuEl.style.top = (r.bottom + h + 8 > innerHeight ? Math.max(8, r.top - h - 4) : r.bottom + 4) + 'px';
+  menuEl.onclick = e => { const b = e.target.closest('button'); if (b) { const it = items[b.dataset.i]; closeMenu(); it.run(); } };
+  menuEl.onkeydown = e => {
+    const bs = $$('button', menuEl), i = bs.indexOf(document.activeElement);
+    if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); bs[e.key === 'Home' ? 0 : bs.length - 1].focus(); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); bs[(i + (e.key === 'ArrowDown' ? 1 : bs.length - 1)) % bs.length].focus(); }
+  };
+  menuEl.querySelector('button').focus();
+}
+document.addEventListener('pointerdown', e => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && menuEl) { e.preventDefault(); closeMenu(true); } });
+addEventListener('resize', closeMenu);
+addEventListener('scroll', closeMenu, true);
+const KINDS = {video: /\.(mp4|m4v|mkv|webm|mov|avi|ts|wmv)$/i, image: /\.(jpe?g|png|gif|webp|avif|heic|bmp|svg)$/i, audio: /\.(mp3|m4a|aac|flac|ogg|opus|wav)$/i, archive: /\.(zip|tar|gz|tgz|xz|7z|rar|iso|apk)$/i};
+const OPENABLE = /\.(mp4|m4v|webm|mov|mp3|m4a|aac|flac|ogg|opus|wav|jpe?g|png|gif|webp|avif|bmp|pdf|txt|log|srt|vtt|md|json|conf|ya?ml|csv|xml)$/i;
+const kind = name => Object.keys(KINDS).find(k => KINDS[k].test(name)) || 'file';
+
+// ---- File (da Homedroid, adattato) ------------------------------------------------------
+const files = {path: location.hash ? decodeURIComponent(location.hash.slice(1)) : '', entries: [], sort: 'name', desc: false, uploads: [], active: null, readOnly: false};
+const bytes = n => { if (n < 1000) return n + ' B'; const u = ['kB', 'MB', 'GB', 'TB']; let v = n, i = -1; do { v /= 1000; i++; } while (v >= 1000 && i < 3); return (v >= 100 ? v.toFixed(0) : v.toFixed(1)).replace('.', ',') + ' ' + u[i]; };
+const dateFmt = new Intl.DateTimeFormat('it', {dateStyle: 'medium', timeStyle: 'short'});
+const q = p => encodeURIComponent('/' + p);
+const fUrl = p => '/dl?path=' + q(p);
+function goFiles(path) { location.hash = encodeURIComponent(path); }
+addEventListener('hashchange', () => { files.path = decodeURIComponent(location.hash.slice(1)); renderFiles(); });
+async function api(url, data) {
+  const res = await fetch(url, data ? {method: 'POST', headers: {'X-ML-Request': '1'}, body: new URLSearchParams(data)} : {cache: 'no-store'});
+  if (!res.ok) throw new Error(await res.text() || res.statusText);
+  return res;
+}
+async function run(promise, done) {
+  try { await promise; if (done) toast(done); } catch (e) { toast(e.message, true); }
+  renderFiles();
+}
+async function renderFiles() {
+  let d;
+  try { d = await (await api('/api/list?path=' + q(files.path))).json(); }
+  catch (e) { toast(e.message, true); if (files.path) goFiles(''); return; }
+  files.entries = d.entries;
+  files.readOnly = d.readOnly;
+  $$('[data-act="mkdir"], [data-act="pickDir"], [data-act="pickFiles"]').forEach(b => b.classList.toggle('hidden', d.readOnly));
+  $('#fHint').classList.toggle('hidden', d.readOnly);
+  $('#fFree').textContent = bytes(d.free) + ' liberi' + (d.readOnly ? ' · sola lettura' : '');
+  const parts = files.path ? files.path.split('/') : [];
+  setHTML($('#fCrumbs'), ['<a role="link" tabindex="0" data-act="cd" data-path="">Memoria principale</a>']
+    .concat(parts.map((p, i) => `<span class="sep">/</span><a role="link" tabindex="0" data-act="cd" data-path="${esc(parts.slice(0, i + 1).join('/'))}">${esc(p)}</a>`)).join(''));
+  drawFiles();
+}
+function drawFiles() {
+  const {sort, desc} = files, dir = desc ? -1 : 1;
+  const list = [...files.entries].sort((a, b) => (b.dir - a.dir) ||
+    dir * (sort === 'name' ? a.name.localeCompare(b.name, undefined, {numeric: true, sensitivity: 'base'}) : a[sort] - b[sort]));
+  $$('.ftable th[data-sort]').forEach(th => th.dataset.label ??= th.textContent);
+  $$('.ftable th[data-sort]').forEach(th => th.setAttribute('aria-sort', th.dataset.sort === sort ? (desc ? 'descending' : 'ascending') : 'none'));
+  $$('.ftable th[data-sort]').forEach(th => th.textContent = th.dataset.label + (th.dataset.sort === sort ? (desc ? ' ↓' : ' ↑') : ''));
+  const parent = files.path.split('/').slice(0, -1).join('/');
+  setHTML($('#fRows'), (files.path ? `<tr><td colspan="4"><div class="fname"><span class="ficon">${icon('up')}</span><a role="link" tabindex="0" data-act="cd" data-path="${esc(parent)}">Cartella superiore</a></div></td></tr>` : '')
+    + list.map(e => {
+      const p = join(files.path, e.name), k = e.dir ? 'dir' : kind(e.name), url = esc(fUrl(p));
+      const edit = !files.readOnly && !e.volume;
+      return `<tr>
+        <td><div class="fname"><span class="ficon ${k}">${icon(e.dir ? 'folder' : k)}</span>${e.dir
+          ? `<a role="link" tabindex="0" data-act="cd" data-path="${esc(p)}" translate="no">${esc(e.name)}</a>`
+          : `<a href="${url}" download title="Scarica ${esc(e.name)}" translate="no">${esc(e.name)}</a>`}</div></td>
+        <td class="c-size">${e.dir ? '' : bytes(e.size)}</td>
+        <td class="c-date">${dateFmt.format(e.modified)}</td>
+        <td class="c-acts"><div class="acts">
+          ${!e.dir && VIEWABLE.test(e.name) ? `<a class="btn ghost sm icon wide" href="${url}&amp;inline=1" target="_blank" rel="noopener" title="Apri nel browser" aria-label="Apri">${icon('external')}</a>` : ''}
+          <a class="btn ghost sm icon wide" href="${url}" ${e.dir ? '' : 'download'} title="${e.dir ? 'Scarica come ZIP' : 'Scarica'}" aria-label="Scarica">${icon('download')}</a>
+          ${edit ? `<button class="btn ghost sm icon wide" data-act="rename" data-path="${esc(p)}" title="Rinomina o sposta" aria-label="Rinomina">${icon('edit')}</button>` : ''}
+          <button class="btn ghost sm icon" data-act="fileMenu" data-path="${esc(p)}" data-dir="${e.dir}" data-edit="${edit}" title="Altro" aria-label="Altro">${icon('more')}</button>
+        </div></td></tr>`;
+    }).join('')
+    + (list.length ? '' : `<tr><td colspan="4"><div class="empty">${icon('folder')}<div>Questa cartella è vuota.</div></div></td></tr>`));
+}
+const VIEWABLE = /\.(mp4|m4v|webm|mov|mkv|3gp|mp3|m4a|aac|flac|ogg|opus|wav|jpe?g|png|gif|webp|avif|bmp)$/i;
+async function mkdir() {
+  const r = await ask({title: 'Nuova cartella', confirm: 'Crea', input: {label: 'Nome'}});
+  if (r?.value) run(api('/mkdir', {path: '/' + files.path, name: r.value}), 'Creata ' + r.value);
+}
+async function rename(p) {
+  const old = p.split('/').pop();
+  const r = await ask({title: 'Rinomina o sposta', confirm: 'Salva', input: {label: 'Nuovo nome, oppure un percorso dalla memoria principale per spostarlo (es. /Download/' + old + ')', value: old}});
+  if (!r?.value || r.value === old) return;
+  const data = {path: '/' + p};
+  if (r.value.includes('/')) {
+    const parts = r.value.split('/');
+    const name = parts.pop();
+    data.to = '/' + parts.filter(Boolean).join('/');
+    if (name) data.name = name;
+  } else data.name = r.value;
+  run(api('/move', data), 'Fatto');
+}
+async function removeFile(p, dir) {
+  const name = p.split('/').pop();
+  const r = await ask({title: `Eliminare ${name}?`, text: dir ? 'La cartella e tutto il contenuto vengono eliminati per sempre.' : 'Il file viene eliminato per sempre.', confirm: 'Elimina', danger: true});
+  if (r) run(api('/delete', {path: '/' + p}), 'Eliminato ' + name);
+}
+
+// Un caricamento alla volta, il file inviato così com'è e scritto subito su disco.
+function queueUploads(items) {
+  if (!items.length || files.readOnly) return;
+  const base = files.path;
+  for (const {file, rel} of items) {
+    const parts = (rel || file.name).split('/'), name = parts.pop();
+    files.uploads.push({file, base, rel: parts.join('/'), name, path: join(base, rel || file.name), loaded: 0, state: 'in attesa', waiting: true});
+  }
+  drawTray(); nextUpload();
+}
+function nextUpload() {
+  if (files.active) return;
+  const u = files.uploads.find(x => x.waiting);
+  if (!u) { renderFiles(); return; }
+  files.active = u; u.waiting = false; u.state = 'sending';
+  let last = 0, t0 = performance.now();
+  const x = u.xhr = new XMLHttpRequest();
+  const finish = state => { u.state = state; files.active = null; u.xhr = null; drawTray(); nextUpload(); };
+  x.open('POST', `/put?path=${q(u.base)}&rel=${encodeURIComponent(u.rel)}&name=${encodeURIComponent(u.name)}`);
+  x.setRequestHeader('X-ML-Request', '1');
+  x.setRequestHeader('Content-Type', 'application/octet-stream');
+  x.upload.onprogress = e => {
+    u.loaded = e.loaded; const now = performance.now();
+    u.speed = e.loaded / Math.max((now - t0) / 1000, 0.1);
+    if (now - last > 250) { last = now; drawTray(); }
+  };
+  x.onload = () => finish(x.status < 300 ? 'fatto' : 'errore: ' + (x.responseText || x.status));
+  x.onerror = () => finish('errore: connessione persa');
+  x.onabort = () => finish('annullato');
+  x.send(u.file);
+}
+function eta(s) { s = Math.round(s); return s < 60 ? s + ' s' : s < 3600 ? Math.floor(s / 60) + ' min ' + s % 60 + ' s' : Math.floor(s / 3600) + ' h ' + Math.floor(s % 3600 / 60) + ' min'; }
+function drawTray() {
+  const ups = files.uploads, tray = $('#fTray');
+  tray.classList.toggle('hidden', !ups.length);
+  if (!ups.length) return;
+  const left = ups.filter(u => u.waiting || u.state === 'sending');
+  const total = ups.reduce((s, u) => s + u.file.size, 0), sent = ups.reduce((s, u) => s + (u.state === 'fatto' ? u.file.size : u.state === 'sending' ? u.loaded : 0), 0);
+  const speed = files.active?.speed;
+  const rest = left.reduce((s, u) => s + u.file.size - u.loaded, 0);
+  tray.innerHTML = `<div class="job-head">${left.length ? '<span class="spinner"></span>' : `<span style="color:var(--ok)">${icon('check')}</span>`}
+      <div class="grow"><div style="font-weight:600">${left.length ? `Caricamento di ${left.length} file` : 'Caricamenti finiti'}</div>
+      <div class="hint">${bytes(sent)} di ${bytes(total)}${left.length && speed ? ` · ${bytes(Math.round(speed))}/s · ${eta(rest / speed)} rimanenti` : ''}</div></div>
+      ${left.length ? '<button class="btn sm" data-act="cancelUploads">Annulla</button>' : '<button class="btn ghost sm" data-act="clearUploads">Chiudi</button>'}</div>`
+    + ups.slice(-6).map(u => {
+      const pct = u.state === 'fatto' ? 100 : u.file.size ? Math.floor(100 * u.loaded / u.file.size) : 0;
+      return `<div class="up"><span class="ellipsis" translate="no">${esc(u.path)}</span><span class="muted">${u.state === 'sending' ? pct + '%' : esc(u.state)}</span>
+        <div class="meter ${u.state.startsWith('errore') ? 'bad' : 'ok'}"><i style="width:${pct}%"></i></div></div>`;
+    }).join('');
+}
+addEventListener('beforeunload', e => { if (files.active) e.preventDefault(); });
+
+// Trasferimenti in corso sul telefono (FTP, app, altri browser)
+async function pollTransfers() {
+  try {
+    const list = (await (await api('/api/transfers')).json()).filter(t => t.active);
+    const tray = $('#fXfer');
+    tray.classList.toggle('hidden', !list.length);
+    setHTML(tray, !list.length ? '' : `<div class="job-head"><span class="spinner"></span><div class="grow" style="font-weight:600">Trasferimenti in corso sul telefono</div></div>`
+      + list.slice(-6).map(t => {
+        const pct = t.total > 0 ? Math.floor(100 * t.done / t.total) : 0;
+        return `<div class="up"><span class="ellipsis">${t.up ? '⬆' : '⬇'} ${esc(t.name)} · ${esc(t.proto)} ${esc(t.client)}</span><span class="muted">${t.total > 0 ? pct + '% · ' : ''}${bytes(t.done)}</span>
+          <div class="meter"><i style="width:${pct}%"></i></div></div>`;
+      }).join(''));
+  } catch (e) {}
+  setTimeout(pollTransfers, 1500);
+}
+
+const actions = {
+  cd: b => goFiles(b.dataset.path),
+  mkdir, rename: b => rename(b.dataset.path),
+  pickFiles: () => $('#fPick').click(),
+  pickDir: () => $('#fPickDir').click(),
+  cancelUploads: () => { files.uploads.forEach(u => { if (u.waiting) { u.waiting = false; u.state = 'annullato'; } }); files.active?.xhr?.abort(); drawTray(); },
+  clearUploads: () => { files.uploads = []; drawTray(); },
+  fileMenu(b) {
+    const p = b.dataset.path, dir = b.dataset.dir === 'true', name = p.split('/').pop(), items = [];
+    if (!dir && VIEWABLE.test(name)) items.push({icon: 'external', label: 'Apri nel browser', run: () => open(fUrl(p) + '&inline=1', '_blank', 'noopener')});
+    items.push({icon: 'download', label: dir ? 'Scarica come ZIP' : 'Scarica', run: () => { location.href = fUrl(p); }});
+    if (b.dataset.edit === 'true') {
+      items.push({icon: 'edit', label: 'Rinomina o sposta…', run: () => rename(p)});
+      items.push({icon: 'trash', label: 'Elimina…', danger: true, run: () => removeFile(p, dir)});
+    }
+    openMenu(b, items);
+  },
+};
+document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) actions[b.dataset.act]?.(b); });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('a[data-act], th[data-sort]')) e.target.click(); });
+$('#fPick').onchange = e => { queueUploads([...e.target.files].map(file => ({file}))); e.target.value = ''; };
+$('#fPickDir').onchange = e => { queueUploads([...e.target.files].map(file => ({file, rel: file.webkitRelativePath}))); e.target.value = ''; };
+$('#fBox .ftable thead').onclick = e => {
+  const th = e.target.closest('th[data-sort]'); if (!th) return;
+  files.desc = files.sort === th.dataset.sort ? !files.desc : th.dataset.sort !== 'name';
+  files.sort = th.dataset.sort; drawFiles();
+};
+
+// Drag and drop, including whole folders.
+const dropBox = $('#fBox');
+let dragDepth = 0;
+dropBox.addEventListener('dragenter', e => { if (e.dataTransfer.types.includes('Files')) { dragDepth++; dropBox.classList.add('over'); } });
+dropBox.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; dropBox.classList.remove('over'); } });
+dropBox.addEventListener('dragover', e => e.preventDefault());
+dropBox.addEventListener('drop', async e => {
+  e.preventDefault(); dragDepth = 0; dropBox.classList.remove('over');
+  const entries = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry?.()).filter(Boolean);
+  if (!entries.length) return queueUploads([...e.dataTransfer.files].map(file => ({file})));
+  const out = [];
+  const walk = async (entry, prefix) => {
+    if (entry.isFile) return out.push({file: await new Promise((ok, no) => entry.file(ok, no)), rel: prefix + entry.name});
+    const reader = entry.createReader();
+    for (;;) {
+      const batch = await new Promise((ok, no) => reader.readEntries(ok, no));
+      if (!batch.length) break;
+      for (const child of batch) await walk(child, prefix + entry.name + '/');
+    }
+  };
+  for (const entry of entries) await walk(entry, '');
+  queueUploads(out);
+});
+
+renderFiles();
+pollTransfers();
+</script>
+</body>
+</html>

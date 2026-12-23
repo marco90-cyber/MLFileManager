@@ -180,7 +180,8 @@ class NetService : Service() {
             Discovery.register(this, s.netPort)
         } catch (e: Exception) { error = "FTP: porta ${s.netPort} non disponibile (${e.message})" }
         if (s.netHttp) try {
-            http = HttpServer(s.netPort + 1, ROOT, user, pwd, s.netShowHidden, s.netReadOnly).also { it.startServer() }
+            http = HttpServer(s.netPort + 1, ROOT, user, pwd, s.netShowHidden, s.netReadOnly,
+                assets.open("web.html").bufferedReader().use { it.readText() }).also { it.startServer() }
             httpUrl = "http://${ip ?: "?"}:${s.netPort + 1}"
         } catch (e: Exception) { error = (error?.plus("\n") ?: "") + "Browser: porta ${s.netPort + 1} non disponibile (${e.message})" }
 

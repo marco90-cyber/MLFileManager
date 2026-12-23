@@ -27,5 +27,5 @@ Ogni modifica su `main` viene compilata da GitHub Actions: l'APK si trova nella 
 
 MLFileManager è software libero distribuito con licenza [GPL-3.0](LICENSE).
 
-Parte dell'accesso da browser (`net/WebFiles.kt` e il trascinamento in `net/HttpServer.kt`) deriva da
+Parte dell'accesso da browser (`net/WebFiles.kt` e la pagina `assets/web.html`) deriva da
 [Homedroid](https://github.com/sudiptacmd/homedroid) di Sudipta Goswami, GPL-3.0.
