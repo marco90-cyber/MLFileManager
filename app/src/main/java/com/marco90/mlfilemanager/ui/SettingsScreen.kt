@@ -114,7 +114,7 @@ fun SettingsScreen(nav: Nav) {
         }
 
         MLGroup("Info") {
-            MLNavRow("MLFileManager", "Versione $version · fa parte delle MLapps", icon = Icons.Outlined.Info, trailing = null) {}
+            MLNavRow("MLFileManager", "Versione $version · fa parte delle MLapps · GPL-3.0", icon = Icons.Outlined.Info, trailing = null) {}
             MLNavRow("Codice sorgente", "github.com/marco90-cyber/MLFileManager", icon = Icons.Outlined.Code) {
                 ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/marco90-cyber/MLFileManager")))
             }

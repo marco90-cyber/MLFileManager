@@ -22,3 +22,10 @@ Android 12 o successivo. L'app chiede il permesso **Accesso a tutti i file**; pe
 ## APK
 
 Ogni modifica su `main` viene compilata da GitHub Actions: l'APK si trova nella sezione **Releases**.
+
+## Licenza
+
+MLFileManager è software libero distribuito con licenza [GPL-3.0](LICENSE).
+
+Parte dell'accesso da browser (`net/WebFiles.kt` e il trascinamento in `net/HttpServer.kt`) deriva da
+[Homedroid](https://github.com/sudiptacmd/homedroid) di Sudipta Goswami, GPL-3.0.
