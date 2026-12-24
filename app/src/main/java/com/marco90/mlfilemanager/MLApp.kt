@@ -1,6 +1,7 @@
 package com.marco90.mlfilemanager
 
 import android.app.Application
+import com.marco90.mlfilemanager.backup.BackupJob
 import com.marco90.mlfilemanager.data.AppLog
 import com.marco90.mlfilemanager.data.AppSettings
 import com.marco90.mlfilemanager.data.Jobs
@@ -17,5 +18,6 @@ class MLApp : Application() {
         Jobs.init(this)
         Net.init(this)
         Pending.init(this)
+        BackupJob.apply(this)
     }
 }

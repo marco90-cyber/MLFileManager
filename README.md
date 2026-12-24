@@ -12,6 +12,7 @@ Gestore di file per Android delle **MLapps**, ispirato a File Manager+, in stile
 - **Analisi archiviazione**: categorie, app più pesanti, file grandi, cache, download duplicati
 - **Applicazioni**: app installate e file APK, con apri, info, salva APK, condividi, disinstalla
 - **Accesso da rete**: server **FTP** e accesso dal **browser** (porta + 1), con password, password casuale, file nascosti e sola lettura
+- **Backup foto** (Strumenti/Rete): foto, video, screenshot e cartelle scelte verso un altro dispositivo, un server FTP, micro SD o USB; automatico o manuale, anche fuori casa con Tailscale. Non cancella nulla
 - **Visualizzatori integrati**: foto (zoom, sfondo), video, musica, editor di testo
 - Aggiornamenti dall'app tramite le Release di GitHub
 

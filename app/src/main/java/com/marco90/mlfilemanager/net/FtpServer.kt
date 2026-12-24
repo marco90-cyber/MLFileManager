@@ -110,7 +110,7 @@ class FtpServer(
                 "QUIT" -> { reply("221 Goodbye"); return false }
                 "SYST" -> { reply("215 UNIX Type: L8"); return true }
                 "FEAT" -> {
-                    reply("211-Features:\r\n UTF8\r\n MLSD\r\n MLST type*;size*;modify*;\r\n SIZE\r\n MDTM\r\n EPSV\r\n PASV\r\n REST STREAM\r\n211 End")
+                    reply("211-Features:\r\n UTF8\r\n MLSD\r\n MLST type*;size*;modify*;\r\n SIZE\r\n MDTM\r\n MFMT\r\n EPSV\r\n PASV\r\n REST STREAM\r\n211 End")
                     return true
                 }
                 "OPTS" -> { reply("200 OK"); return true }
@@ -192,6 +192,14 @@ class FtpServer(
                 "MDTM" -> {
                     val f = resolve(arg)
                     if (f != null && f.exists()) reply("213 ${stamp(f.lastModified())}") else reply("550 File not found")
+                }
+                "MFMT" -> {
+                    if (readOnly) { reply("550 Permission denied (read-only)"); return true }
+                    val time = arg.substringBefore(' ')
+                    val f = resolve(arg.substringAfter(' '))
+                    val ms = try { stampFmt.get()!!.parse(time)?.time } catch (_: Exception) { null }
+                    if (f != null && ms != null && f.isFile && f.setLastModified(ms)) { Net.scan(f); reply("213 Modify=$time; ${virtual(f)}") }
+                    else reply("550 Could not set time")
                 }
                 "REST" -> { rest = arg.toLongOrNull() ?: 0L; reply("350 Restart position accepted ($rest)") }
                 "RETR" -> {

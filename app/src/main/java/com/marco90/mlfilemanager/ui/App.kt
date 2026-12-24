@@ -78,6 +78,7 @@ sealed interface Screen {
     data object Apps : Screen
     data object Network : Screen
     data object Tools : Screen
+    data object Backup : Screen
     data object Settings : Screen
     data object Trash : Screen
     data object Updates : Screen
@@ -167,6 +168,7 @@ fun AppRoot() {
                     Screen.Apps -> AppsScreen(nav)
                     Screen.Network -> NetworkScreen(nav)
                     Screen.Tools -> ToolsScreen(nav)
+                    Screen.Backup -> BackupScreen(nav)
                     Screen.Settings -> SettingsScreen(nav)
                     Screen.Trash -> TrashScreen(nav)
                     Screen.Updates -> UpdatesScreen(nav)

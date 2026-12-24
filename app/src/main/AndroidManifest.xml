@@ -99,6 +99,12 @@
                 android:value="Copia, spostamento e trasferimento di file richiesti dall'utente" />
         </service>
 
+        <!-- Backup automatico delle foto -->
+        <service
+            android:name=".backup.BackupJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <receiver
             android:name=".BootReceiver"
             android:exported="false">
