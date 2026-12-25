@@ -98,6 +98,8 @@ object BackupRunner {
         var result: String
         var copied = 0
         var bytes = 0L
+        // Errore da segnalare se il backup automatico continua a non riuscire
+        var problem: String? = null
         try {
             val journal = BackupStore.journal(config)
             var todo = scan(config).filter { it.key !in journal }
@@ -111,6 +113,7 @@ object BackupRunner {
             if (todo.isEmpty()) {
                 result = if (waiting > 0) "$waiting file aspettano il Wi-Fi" else "Tutto già copiato"
                 save(result)
+                if (waiting == 0) BackupNotify.ok(ctx)
                 if (manual) com.marco90.mlfilemanager.data.FileOps.post(result)
                 return
             }
@@ -159,6 +162,7 @@ object BackupRunner {
                 }
             } finally { writer.close() }
             val left = todo.size - copied - waiting
+            if (copied == 0 && left > 0 && lastError.isNotEmpty()) problem = lastError
             result = "Copiati $copied file (${formatSize(bytes)}) su ${target.label}" +
                 (if (waiting > 0) ", $waiting aspettano il Wi-Fi" else "") +
                 (if (left > 0 && lastError.isNotEmpty()) ", $left non riusciti: $lastError" else "")
@@ -170,11 +174,19 @@ object BackupRunner {
         } catch (e: Exception) {
             AppLog.e("Backup", "Backup non riuscito", e)
             result = "Errore dopo $copied file: ${e.message ?: e.javaClass.simpleName}"
+            problem = e.message ?: e.javaClass.simpleName
         }
         save(result)
         AppLog.i("Backup", result)
-        // In automatico niente avvisi quando la destinazione non si raggiunge (es. fuori casa)
-        tracker?.finish(if (manual || copied > 0) result else null)
+        // In automatico gli avvisi sono quelli scelti nelle impostazioni del backup
+        tracker?.finish(if (manual) result else null)
+        val failure = problem
+        if (failure == null) BackupNotify.ok(ctx)
+        if (!manual) {
+            val alerts = BackupStore.config.value.alerts
+            if (copied > 0) BackupNotify.copied(ctx, alerts, copied, target.label)
+            if (failure != null) BackupNotify.failed(ctx, alerts, failure)
+        }
         if (manual) com.marco90.mlfilemanager.data.FileOps.post(result)
     }
 

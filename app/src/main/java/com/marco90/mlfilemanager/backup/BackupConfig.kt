@@ -43,6 +43,7 @@ data class BackupConfig(
     /** Cartelle scelte (percorsi sul telefono): si copia tutto quello che contengono. */
     val folders: List<String> = emptyList(),
     val mobile: String = Mobile.PHOTOS,
+    val alerts: String = BackupAlerts.DAILY,
     val lastRun: Long = 0,
     val lastResult: String = "",
 )
@@ -69,6 +70,7 @@ object BackupStore {
         val o = JSONObject()
             .put("auto", new.auto).put("folder", new.folder).put("photos", new.photos).put("videos", new.videos)
             .put("screenshots", new.screenshots).put("folders", JSONArray(new.folders)).put("mobile", new.mobile)
+            .put("alerts", new.alerts)
             .put("lastRun", new.lastRun).put("lastResult", new.lastResult)
         when (val t = new.target) {
             is BackupTarget.Ftp -> o.put(
@@ -98,7 +100,8 @@ object BackupStore {
         return BackupConfig(
             o.optBoolean("auto"), target, o.optString("folder", def.folder), o.optBoolean("photos", true),
             o.optBoolean("videos", true), o.optBoolean("screenshots", true), folders,
-            o.optString("mobile", Mobile.PHOTOS), o.optLong("lastRun"), o.optString("lastResult"),
+            o.optString("mobile", Mobile.PHOTOS), o.optString("alerts", BackupAlerts.DAILY),
+            o.optLong("lastRun"), o.optString("lastResult"),
         )
     }
 

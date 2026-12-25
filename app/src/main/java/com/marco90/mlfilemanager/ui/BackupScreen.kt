@@ -53,6 +53,7 @@ import com.marco.mltheme.MLGroup
 import com.marco.mltheme.MLNavRow
 import com.marco.mltheme.MLSettingsScaffold
 import com.marco.mltheme.MLSwitchRow
+import com.marco90.mlfilemanager.backup.BackupAlerts
 import com.marco90.mlfilemanager.backup.BackupJob
 import com.marco90.mlfilemanager.backup.BackupRunner
 import com.marco90.mlfilemanager.backup.BackupStore
@@ -147,6 +148,19 @@ fun BackupScreen(nav: Nav) {
                 }
             }
             MLNavRow("Aggiungi una cartella", "Per esempio Download o WhatsApp", icon = Icons.Outlined.CreateNewFolder) { addingFolder = true }
+        }
+
+        MLGroup("Notifiche") {
+            MLChoiceRow(
+                "Avvisi del backup automatico",
+                listOf(
+                    BackupAlerts.DAILY to "Una sola, con il totale di oggi",
+                    BackupAlerts.EACH to "Una a ogni backup",
+                    BackupAlerts.PROBLEMS to "Solo se non riesce da un giorno",
+                    BackupAlerts.OFF to "Nessuna"
+                ),
+                c.alerts
+            ) { v -> BackupStore.update { it.copy(alerts = v) } }
         }
 
         MLGroup("Rete e batteria") {
