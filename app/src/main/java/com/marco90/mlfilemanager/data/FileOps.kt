@@ -15,13 +15,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import net.lingala.zip4j.io.outputstream.ZipOutputStream
+import net.lingala.zip4j.model.enums.CompressionLevel
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
-import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
 import kotlin.coroutines.coroutineContext
 
 /** Cosa fare quando nella cartella di destinazione esiste già un elemento con lo stesso nome. */
@@ -52,7 +51,7 @@ object FileOps {
     fun notifyChanged() { _changed.value++ }
 
     /** Avvia un'operazione in background; false se ce n'è già una in corso. */
-    private fun launchOp(ctx: Context, title: String, block: suspend (JobTracker) -> String?): Boolean {
+    internal fun launchOp(ctx: Context, title: String, block: suspend (JobTracker) -> String?): Boolean {
         if (job?.isActive == true) { _message.value = "Attendi la fine dell'operazione in corso"; return false }
         val app = ctx.applicationContext
         val tracker = Jobs.begin(title)
@@ -84,7 +83,7 @@ object FileOps {
         val paths = synchronized(touched) { touched.toTypedArray().also { touched.clear() } }
         if (paths.isNotEmpty()) MediaScannerConnection.scanFile(ctx.applicationContext, paths, null, null)
     }
-    private fun touch(f: File) { synchronized(touched) { if (touched.size < 2000) touched += f.absolutePath } }
+    internal fun touch(f: File) { synchronized(touched) { if (touched.size < 2000) touched += f.absolutePath } }
 
     // ---------- Copia / Sposta ----------
 
@@ -193,7 +192,7 @@ object FileOps {
         } ?: -1L
     } catch (_: Exception) { -1L }
 
-    private fun measure(files: List<File>): Pair<Long, Int> {
+    internal fun measure(files: List<File>): Pair<Long, Int> {
         var b = 0L
         var c = 0
         files.forEach { f -> f.walkTopDown().forEach { if (it.isFile) { b += it.length(); c++ } } }
@@ -259,9 +258,12 @@ object FileOps {
 
     // ---------- Comprimi / Estrai ----------
 
-    fun zip(ctx: Context, sources: List<File>, target: File) = launchOp(ctx, "Compressione") {
+    fun zip(
+        ctx: Context, sources: List<File>, target: File,
+        level: CompressionLevel = CompressionLevel.NORMAL, password: String? = null, compatible: Boolean = false,
+    ) = launchOp(ctx, "Compressione") {
         try {
-            zipTo(target, sources, it)
+            zipTo(target, sources, it, level, password, compatible)
         } catch (e: Exception) {
             target.delete() // niente ZIP a metà se annullato o in errore
             throw e
@@ -274,11 +276,14 @@ object FileOps {
      * Comprime [sources] (file e cartelle, con il loro nome) in [target] mostrando l'avanzamento.
      * Usato sia da «Comprimi» sia da «Condividi» per le cartelle.
      */
-    private suspend fun zipTo(target: File, sources: List<File>, job: JobTracker) {
+    private suspend fun zipTo(
+        target: File, sources: List<File>, job: JobTracker,
+        level: CompressionLevel = CompressionLevel.NORMAL, password: String? = null, compatible: Boolean = false,
+    ) {
         val (bytes, count) = measure(sources)
         job.totals(bytes, count)
         val buf = ByteArray(COPY_BUFFER)
-        ZipOutputStream(FileOutputStream(target).buffered()).use { zos ->
+        ZipOutputStream(FileOutputStream(target).buffered(), password?.toCharArray()).use { zos ->
             for (s in sources) {
                 val base = s.parentFile ?: s
                 for (f in s.walkTopDown()) {
@@ -286,11 +291,11 @@ object FileOps {
                     if (f == target) continue
                     val rel = f.absolutePath.removePrefix(base.absolutePath).trimStart('/')
                     if (f.isDirectory) {
-                        zos.putNextEntry(ZipEntry("$rel/").apply { time = f.lastModified() })
+                        zos.putNextEntry(Archives.parameters("$rel/", f, level, null))
                         zos.closeEntry()
                     } else {
                         job.file(f.name, f.length())
-                        zos.putNextEntry(ZipEntry(rel).apply { time = f.lastModified() })
+                        zos.putNextEntry(Archives.parameters(rel, f, level, password, compatible))
                         FileInputStream(f).use { input ->
                             input.pump(zos, buf) { r ->
                                 coroutineContext.ensureActive()
@@ -323,41 +328,6 @@ object FileOps {
             kotlinx.coroutines.withContext(Dispatchers.Main) { shareFiles(app, all) }
             null
         }
-    }
-
-    fun unzip(ctx: Context, zip: File, dest: File) = launchOp(ctx, "Estrazione") {
-        if (extOf(zip.name) !in setOf("zip", "jar", "apk")) return@launchOp "Per ora si possono estrarre solo i file ZIP"
-        if (!dest.exists()) dest.mkdirs()
-        val total = zip.length()
-        it.totals(total, 0)
-        var done = 0L
-        var n = 0
-        val canon = dest.canonicalPath
-        ZipInputStream(FileInputStream(zip).buffered()).use { zis ->
-            val buf = ByteArray(COPY_BUFFER)
-            while (true) {
-                val e = zis.nextEntry ?: break
-                coroutineContext.ensureActive()
-                val out = File(dest, e.name)
-                val oc = out.canonicalPath
-                if (oc != canon && !oc.startsWith("$canon/")) continue // protezione "zip slip"
-                if (e.isDirectory) {
-                    out.mkdirs()
-                } else {
-                    out.parentFile?.mkdirs()
-                    it.file(out.name, 0)
-                    FileOutputStream(out).use { os -> zis.pump(os, buf) { _ -> coroutineContext.ensureActive(); it.gate() } }
-                    if (e.time > 0) out.setLastModified(e.time)
-                    touch(out)
-                    n++
-                    val step = e.compressedSize.coerceAtLeast(0).coerceAtMost(total - done)
-                    done += step
-                    it.bytes(step)
-                    it.fileDone()
-                }
-            }
-        }
-        "Estratti $n file in «${dest.name}»"
     }
 
     // ---------- Semplici (immediate) ----------

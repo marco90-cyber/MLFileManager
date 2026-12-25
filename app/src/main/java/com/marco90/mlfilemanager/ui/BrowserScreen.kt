@@ -85,6 +85,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.marco90.mlfilemanager.data.Archives
+import com.marco90.mlfilemanager.data.invalidName
 import com.marco90.mlfilemanager.data.AppSettings
 import com.marco90.mlfilemanager.data.Cat
 import com.marco90.mlfilemanager.data.Clipboard
@@ -126,6 +128,7 @@ private sealed interface Dlg {
     data class Conflict(val dest: File, val names: List<String>) : Dlg
     data class Zip(val items: List<FileItem>) : Dlg
     data class Archive(val item: FileItem) : Dlg
+    data class ExtractTo(val item: FileItem) : Dlg
     data object Sort : Dlg
 }
 
@@ -302,7 +305,6 @@ fun BrowserScreen(nav: Nav, source: Source) {
                                     onClick = {
                                         when {
                                             selecting -> if (sel) selected.remove(item.path) else { selected.add(item.path); anchor = item.path }
-                                            item.kind == Kind.ARCHIVE && extOf(item.name) in setOf("zip", "jar") -> dialog = Dlg.Archive(item)
                                             else -> openItem(ctx, nav, item, list)
                                         }
                                     },
@@ -403,21 +405,23 @@ fun BrowserScreen(nav: Nav, source: Source) {
         )
         is Dlg.Zip -> {
             val base = if (d.items.size == 1) d.items[0].name.substringBeforeLast('.', d.items[0].name) else (dir?.name ?: "archivio")
-            NameDialog("Comprimi in ZIP", "$base.zip", "Comprimi", onDismiss = { dialog = null }) { n ->
+            ZipDialog("$base.zip", onDismiss = { dialog = null }) { n, level, password, compatible ->
                 val target = File(dir ?: d.items[0].file.parentFile ?: ROOT, if (n.endsWith(".zip", true)) n else "$n.zip")
-                if (target.exists()) "Esiste già un file con questo nome" else {
-                    FileOps.zip(ctx, d.items.map { it.file }, target); dialog = null; selected.clear(); null
+                invalidName(target.name) ?: if (target.exists()) "Esiste già un file con questo nome" else {
+                    FileOps.zip(ctx, d.items.map { it.file }, target, level, password, compatible); dialog = null; selected.clear(); null
                 }
             }
         }
         is Dlg.Archive -> ArchiveDialog(d.item,
             onDismiss = { dialog = null },
-            onHere = { FileOps.unzip(ctx, d.item.file, d.item.file.parentFile ?: ROOT); dialog = null; selected.clear() },
+            onHere = { Archives.extract(ctx, d.item.file, d.item.file.parentFile ?: ROOT); dialog = null; selected.clear() },
             onFolder = {
                 val parent = d.item.file.parentFile ?: ROOT
-                FileOps.unzip(ctx, d.item.file, uniqueFile(parent, d.item.name.substringBeforeLast('.'))); dialog = null; selected.clear()
+                Archives.extract(ctx, d.item.file, uniqueFile(parent, Archives.baseName(d.item.file))); dialog = null; selected.clear()
             },
+            onChoose = { dialog = Dlg.ExtractTo(d.item) },
             onOpenWith = { openExternal(ctx, d.item.file); dialog = null })
+        is Dlg.ExtractTo -> FolderPicker(onDismiss = { dialog = null }) { Archives.extract(ctx, d.item.file, it); dialog = null; selected.clear() }
         Dlg.Sort -> SortDialog(s) { dialog = null }
     }
 }

@@ -314,7 +314,7 @@ private fun LoginDialog(device: RemoteDevice?, onDismiss: () -> Unit, onOk: (Rem
 
 /** Scelta di una cartella del telefono (anche su micro SD e USB). */
 @Composable
-private fun FolderPicker(onDismiss: () -> Unit, onPick: (File) -> Unit) {
+fun FolderPicker(onDismiss: () -> Unit, onPick: (File) -> Unit) {
     var dir by remember { mutableStateOf<File?>(ROOT) }
     val current = dir
     val children = remember(current) {

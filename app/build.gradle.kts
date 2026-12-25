@@ -93,6 +93,10 @@ dependencies {
     // Client FTP per aprire gli altri dispositivi in rete
     implementation("commons-net:commons-net:3.11.1")
 
+    // Archivi: ZIP (anche con password) e, in sola lettura, RAR, 7z, TAR
+    implementation("net.lingala.zip4j:zip4j:2.11.5")
+    implementation("com.github.omicronapps:7-Zip-JBinding-4Android:Release-16.02-2.03")
+
     // Serve solo per il tema XML Material3 della finestra
     implementation("com.google.android.material:material:1.12.0")
 }

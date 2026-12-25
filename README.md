@@ -7,7 +7,7 @@ Gestore di file per Android delle **MLapps**, ispirato a File Manager+, in stile
 - **Home** con lo spazio usato e le categorie: Download, Immagini, Audio, Video, Documenti, Applicazioni, Nuovi file, Sistema, Cestino
 - **Cartelle**: percorso in alto, ordinamento, ricerca nelle sottocartelle, nuova cartella / nuovo file
 - **Selezione multipla**: copia, taglia e incolla, condividi, comprimi in ZIP, elimina, rinomina, proprietà (con MD5 / SHA-256)
-- **Archivi ZIP**: estrai qui o in una nuova cartella
+- **Archivi**: si sfogliano come cartelle; estrazione di tutto o di alcuni file dove vuoi; ZIP con password e livello di compressione, a cui aggiungere o togliere file; RAR, 7z, TAR/TAR.GZ in sola lettura (7-Zip-JBinding, zip4j)
 - **Cestino** (si può disattivare)
 - **Analisi archiviazione**: categorie, app più pesanti, file grandi, cache, download duplicati
 - **Applicazioni**: app installate e file APK, con apri, info, salva APK, condividi, disinstalla

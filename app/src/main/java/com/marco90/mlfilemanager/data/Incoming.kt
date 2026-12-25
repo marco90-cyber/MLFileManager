@@ -48,8 +48,8 @@ object Incoming {
                         AppLog.e("Incoming", "Impossibile aprire $uri", e); null
                     }
                     if (file == null) { FileOps.post("Impossibile aprire il file"); return@launch }
-                    // Tipi che sappiamo mostrare dentro l'app: li apriamo. Gli altri (zip, documenti...): si salvano/mostrano in cartella.
-                    val viewable = kindOf(file.name) in setOf(Kind.IMAGE, Kind.VIDEO, Kind.AUDIO, Kind.TEXT, Kind.APK)
+                    // Tipi che sappiamo mostrare dentro l'app: li apriamo. Gli altri (documenti...): si salvano/mostrano in cartella.
+                    val viewable = kindOf(file.name) in setOf(Kind.IMAGE, Kind.VIDEO, Kind.AUDIO, Kind.TEXT, Kind.APK, Kind.ARCHIVE)
                     val inCache = file.absolutePath.startsWith(cacheRoot(app).absolutePath)
                     _pending.value = when {
                         viewable -> IncomingAction.View(file)

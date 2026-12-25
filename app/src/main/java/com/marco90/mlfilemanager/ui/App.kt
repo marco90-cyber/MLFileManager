@@ -79,6 +79,7 @@ sealed interface Screen {
     data object Network : Screen
     data object Tools : Screen
     data object Backup : Screen
+    data class Archive(val path: String) : Screen
     data object Settings : Screen
     data object Trash : Screen
     data object Updates : Screen
@@ -169,6 +170,7 @@ fun AppRoot() {
                     Screen.Network -> NetworkScreen(nav)
                     Screen.Tools -> ToolsScreen(nav)
                     Screen.Backup -> BackupScreen(nav)
+                    is Screen.Archive -> ArchiveScreen(nav, s.path)
                     Screen.Settings -> SettingsScreen(nav)
                     Screen.Trash -> TrashScreen(nav)
                     Screen.Updates -> UpdatesScreen(nav)
@@ -183,6 +185,7 @@ fun AppRoot() {
             }
             RoleDialog(nav, resumed)
             ProgressDialog()
+            PromptDialogs()
             Messages()
             AppUpdateHost()
         }
@@ -203,6 +206,7 @@ fun openItem(ctx: android.content.Context, nav: Nav, item: FileItem, siblings: L
             nav.push(Screen.Audio(list.map { it.path }, list.indexOfFirst { it.path == item.path }.coerceAtLeast(0)))
         }
         Kind.TEXT -> nav.push(Screen.Text(item.path))
+        Kind.ARCHIVE -> nav.push(Screen.Archive(item.path))
         Kind.APK -> if (item.name.endsWith(".apk", true)) installApk(ctx, item.file) else openExternal(ctx, item.file)
         else -> openExternal(ctx, item.file)
     }
