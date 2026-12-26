@@ -8,10 +8,6 @@ import androidx.activity.enableEdgeToEdge
 import com.marco90.mlfilemanager.data.AppSettings
 import com.marco90.mlfilemanager.data.Incoming
 import com.marco90.mlfilemanager.ui.AppRoot
-import kotlinx.coroutines.flow.MutableStateFlow
-
-/** Pagina chiesta da un'altra MLapp (es. MLFoto apre il backup). */
-val openRequest = MutableStateFlow<String?>(null)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -24,7 +20,6 @@ class MainActivity : ComponentActivity() {
         setContent { AppRoot() }
         if (savedInstanceState == null) {
             Incoming.handle(this, intent)
-            openRequest.value = intent.getStringExtra("mlapps.open")
         }
     }
 
@@ -32,6 +27,5 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         Incoming.handle(this, intent)
-        openRequest.value = intent.getStringExtra("mlapps.open")
     }
 }

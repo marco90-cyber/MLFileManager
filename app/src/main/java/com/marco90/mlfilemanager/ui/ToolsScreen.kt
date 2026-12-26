@@ -70,20 +70,6 @@ fun ToolsScreen(nav: Nav) {
             }
 
             DevicesSection(nav)
-
-            SectionTitle("Backup")
-            Row(
-                Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(cs.surfaceContainer)
-                    .clickable { nav.push(Screen.Backup) }.padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                ToneIcon(Icons.Outlined.CloudUpload, Tones.purple, 44.dp, 16.dp, 24.dp)
-                Column(Modifier.weight(1f)) {
-                    Text("Backup foto", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium)
-                    Text("Foto, video e cartelle su un altro dispositivo o su SD/USB", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                }
-            }
         }
     }
 }

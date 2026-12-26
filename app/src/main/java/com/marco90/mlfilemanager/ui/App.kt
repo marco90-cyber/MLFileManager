@@ -66,7 +66,6 @@ import com.marco90.mlfilemanager.viewer.ImageViewerScreen
 import com.marco90.mlfilemanager.viewer.TextEditorScreen
 import com.marco90.mlfilemanager.viewer.VideoPlayerScreen
 import com.marco.mltheme.MLTheme
-import com.marco90.mlfilemanager.openRequest
 import java.io.File
 
 /** Le schermate dell'app (una pila: Indietro torna alla precedente). */
@@ -79,7 +78,6 @@ sealed interface Screen {
     data object Apps : Screen
     data object Network : Screen
     data object Tools : Screen
-    data object Backup : Screen
     data class Archive(val path: String) : Screen
     data object Settings : Screen
     data object Trash : Screen
@@ -142,15 +140,6 @@ fun AppRoot() {
             val holder = rememberSaveableStateHolder()
             BackHandler(enabled = stack.size > 1) { nav.pop() }
 
-            val requested by openRequest.collectAsStateWithLifecycle()
-            LaunchedEffect(requested) {
-                if (requested == "backup") {
-                    nav.home()
-                    nav.push(Screen.Backup)
-                }
-                if (requested != null) openRequest.value = null
-            }
-
             // "Apri con", Condividi e apri-cartella da altre app.
             val incoming by Incoming.pending.collectAsStateWithLifecycle()
             LaunchedEffect(incoming) {
@@ -179,7 +168,6 @@ fun AppRoot() {
                     Screen.Apps -> AppsScreen(nav)
                     Screen.Network -> NetworkScreen(nav)
                     Screen.Tools -> ToolsScreen(nav)
-                    Screen.Backup -> BackupScreen(nav)
                     is Screen.Archive -> ArchiveScreen(nav, s.path)
                     Screen.Settings -> SettingsScreen(nav)
                     Screen.Trash -> TrashScreen(nav)
