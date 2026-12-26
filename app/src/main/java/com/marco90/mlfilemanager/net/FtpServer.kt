@@ -275,7 +275,14 @@ class FtpServer(
                 "ABOR" -> reply("226 OK")
                 "SITE" -> {
                     val ip = if (arg.equals("TAILSCALE", ignoreCase = true)) Tailscale.address() else null
-                    if (ip != null) reply("200 $ip") else reply("202 Command not implemented, superfluous")
+                    // SITE SPACE <cartella>: spazio totale e libero di quella memoria (lo usa MLFoto)
+                    val space = if (arg.startsWith("SPACE", ignoreCase = true)) {
+                        var f = resolve(arg.substringAfter(' ', "/"))
+                        while (f != null && !f.exists()) f = f.parentFile
+                        f?.let { "${it.totalSpace} ${it.usableSpace}" }
+                    } else null
+                    val answer = ip ?: space
+                    if (answer != null) reply("200 $answer") else reply("202 Command not implemented, superfluous")
                 }
                 "ALLO" -> reply("202 Command not implemented, superfluous")
                 else -> reply("502 Command not implemented")
