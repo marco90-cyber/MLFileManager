@@ -184,6 +184,26 @@ dialog[open] { animation: pop .14s var(--ease); }
 .dlg-foot { padding: 24px; }
 dialog { border-radius: var(--radius-lg); }
 @media (max-width: 640px) { main { padding: 18px 12px 32px; } .crumbs a, .fname a { min-height: 44px; display: inline-flex; align-items: center; } .ftable .acts { opacity: 1; } }
+/* Galleria */
+.tabs { display: flex; gap: 4px; margin-left: auto; background: var(--code); padding: 4px; border-radius: 99px; }
+.tabs button { border: 0; background: none; border-radius: 99px; padding: 8px 20px; cursor: pointer; font-weight: 600; }
+.tabs button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+body.photos .files { display: none !important; }
+.ghead { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.ghead select { width: auto; max-width: 100%; }
+.gday { margin: 24px 0 8px; font-size: calc(16px * var(--fs)); }
+.ggrid { display: grid; gap: 3px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+@media (max-width: 640px) { .ggrid { grid-template-columns: repeat(3, 1fr); } }
+.gcell { position: relative; aspect-ratio: 1; border: 0; padding: 0; background: var(--code); cursor: pointer; overflow: hidden; }
+.gcell img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .2s; }
+.gcell:hover img { transform: scale(1.04); }
+.gcell.video::after { content: "▶"; position: absolute; right: 8px; top: 6px; color: #fff; text-shadow: 0 0 6px #000; }
+#view { position: fixed; inset: 0; z-index: 25; background: #000; color: #fff; display: flex; align-items: center; justify-content: center; }
+#view img, #view video { max-width: 100%; max-height: 100%; }
+#view .bar { position: absolute; top: 0; left: 0; right: 0; display: flex; gap: 12px; align-items: center; padding: 12px 16px; background: linear-gradient(#000a, #0000); }
+#view button, #view a.vbtn { border: 0; background: #0008; color: #fff; border-radius: 99px; min-width: 44px; height: 44px; padding: 0 16px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+#view .nav { position: absolute; top: 50%; margin-top: -22px; }
+#view .prev { left: 12px; } #view .next { right: 12px; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; }
 footer { margin-top: 24px; }
 </style>
@@ -207,8 +227,19 @@ footer { margin-top: 24px; }
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
 </svg>
 <main>
-  <div class="page-head"><div><h1>MLFileManager</h1><div class="sub">Sposta file tra questo dispositivo e il telefono.</div></div></div>
-  <div class="toolbar">
+  <div class="page-head"><div><h1>MLFileManager</h1><div class="sub">Foto e file del telefono, da questo dispositivo.</div></div>
+    <div class="tabs"><button data-act="showFiles" id="tabFiles" aria-pressed="true">File</button><button data-act="showPhotos" id="tabPhotos" aria-pressed="false">Foto</button></div></div>
+  <section id="gallery" class="hidden">
+    <div class="ghead"><label class="hint" for="gRoot">Cartella</label><select id="gRoot"></select><span class="hint" id="gCount"></span></div>
+    <div id="gList"></div>
+    <div id="gMore" style="height:1px"></div>
+  </section>
+  <div id="view" class="hidden" role="dialog" aria-modal="true">
+    <div id="vBody" style="display:contents"></div>
+    <div class="bar"><button data-act="vClose" aria-label="Chiudi">✕</button><div class="grow"><div id="vName" class="ellipsis"></div><div id="vInfo" style="opacity:.7;font-size:13px"></div></div><a class="vbtn" id="vDl" download>Scarica</a></div>
+    <button class="nav prev" data-act="vPrev" aria-label="Precedente">‹</button><button class="nav next" data-act="vNext" aria-label="Successiva">›</button>
+  </div>
+  <div class="toolbar files">
     <span class="hint" id="fFree"></span>
     <div class="grow"></div>
     <button class="btn w" data-act="mkdir" title="Nuova cartella"><svg class="i"><use href="#i-folder-plus"/></svg><span class="lbl">Nuova cartella</span></button>
@@ -217,9 +248,9 @@ footer { margin-top: 24px; }
     <input type="file" id="fPick" multiple class="hidden">
     <input type="file" id="fPickDir" webkitdirectory multiple class="hidden">
   </div>
-  <div class="card tray hidden" id="fTray"></div>
-  <div class="card tray hidden" id="fXfer"></div>
-  <div class="card drop" id="fBox">
+  <div class="card tray hidden files" id="fTray"></div>
+  <div class="card tray hidden files" id="fXfer"></div>
+  <div class="card drop files" id="fBox">
     <div class="crumbs" id="fCrumbs" translate="no"></div>
     <table class="ftable">
       <thead><tr>
@@ -228,7 +259,7 @@ footer { margin-top: 24px; }
       <tbody id="fRows"></tbody>
     </table>
   </div>
-  <div class="hint" id="fHint" style="margin-top:10px">Trascina file o cartelle sull'elenco per caricarli nella cartella aperta. Le cartelle si scaricano in ZIP.</div>
+  <div class="hint files" id="fHint" style="margin-top:10px">Trascina file o cartelle sull'elenco per caricarli nella cartella aperta. Le cartelle si scaricano in ZIP.</div>
   <footer class="hint">MLFileManager · software libero GPL-3.0 · <a href="https://github.com/marco90-cyber/MLFileManager">sorgenti</a> · pagina derivata da <a href="https://github.com/sudiptacmd/homedroid">Homedroid</a></footer>
 </main>
 <dialog aria-labelledby="modalTitle" id="modal"><form method="dialog" id="modalForm"></form></dialog>
@@ -476,7 +507,93 @@ async function pollTransfers() {
   setTimeout(pollTransfers, 1500);
 }
 
+// ---- Galleria ----------------------------------------------------------------------------
+const gallery = {all: [], shown: 0, open: -1, loaded: false};
+const dayFmt = new Intl.DateTimeFormat('it', {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'});
+function tab(photos) {
+  document.body.classList.toggle('photos', photos);
+  $('#gallery').classList.toggle('hidden', !photos);
+  $('#tabPhotos').setAttribute('aria-pressed', photos);
+  $('#tabFiles').setAttribute('aria-pressed', !photos);
+  store('tab', photos ? 'foto' : null);
+  if (photos && !gallery.loaded) loadRoots();
+}
+// Le cartelle tra cui scegliere: quelle del backup di MLFoto, le principali e la cartella aperta
+async function loadRoots() {
+  gallery.loaded = true;
+  const dirs = async p => (await (await api('/api/list?path=' + q(p))).json()).entries.filter(e => e.dir).map(e => join(p, e.name));
+  try {
+    const top = await dirs('');
+    const backups = top.includes('Backup') ? await dirs('Backup') : [];
+    const roots = [...new Set([...backups, ...(files.path ? [files.path] : []), ...top, ''])];
+    const saved = stored('groot');
+    const first = saved != null && roots.includes(saved) ? saved : roots[0];
+    $('#gRoot').innerHTML = roots.map(r => `<option value="${esc(r)}" ${r === first ? 'selected' : ''}>${esc(r || 'Tutta la memoria')}</option>`).join('');
+    loadPhotos(first);
+  } catch (e) { gallery.loaded = false; toast(e.message, true); }
+}
+async function loadPhotos(root) {
+  $('#gCount').textContent = 'Cerco le foto…';
+  $('#gList').innerHTML = '';
+  gallery.all = []; gallery.shown = 0;
+  try {
+    const list = await (await api('/api/photos?path=' + q(root))).json();
+    if ($('#gRoot').value !== root) return;
+    gallery.all = list.sort((a, b) => b.date - a.date);
+    $('#gCount').textContent = list.length ? list.length + ' tra foto e video' : 'Nessuna foto in questa cartella';
+    more();
+  } catch (e) { $('#gCount').textContent = ''; toast(e.message, true); }
+}
+// Si disegna un pezzo alla volta, scorrendo
+function more() {
+  const end = Math.min(gallery.shown + 120, gallery.all.length), box = $('#gList');
+  for (let i = gallery.shown; i < end; i++) {
+    const f = gallery.all[i], day = dayFmt.format(f.date);
+    let grid = box.lastElementChild;
+    if (!grid || grid.dataset.day !== day) {
+      const h = document.createElement('h2'); h.className = 'gday'; h.textContent = day.charAt(0).toUpperCase() + day.slice(1);
+      grid = document.createElement('div'); grid.className = 'ggrid'; grid.dataset.day = day;
+      box.append(h, grid);
+    }
+    const b = document.createElement('button');
+    b.className = 'gcell' + (f.video ? ' video' : ''); b.dataset.act = 'vOpen'; b.dataset.i = i; b.title = f.path.split('/').pop();
+    const img = document.createElement('img'); img.loading = 'lazy'; img.alt = b.title; img.src = '/thumb?path=' + q(f.path);
+    b.append(img); grid.append(b);
+  }
+  gallery.shown = end;
+}
+new IntersectionObserver(es => { if (es[0].isIntersecting && gallery.shown < gallery.all.length) more(); }, {rootMargin: '600px'}).observe($('#gMore'));
+addEventListener('scroll', () => { if (gallery.shown < gallery.all.length && $('#gMore').getBoundingClientRect().top < innerHeight + 600) more(); });
+$('#gRoot').onchange = e => { store('groot', e.target.value); loadPhotos(e.target.value); };
+function show(i) {
+  if (i < 0 || i >= gallery.all.length) return;
+  gallery.open = i;
+  const f = gallery.all[i], el = document.createElement(f.video ? 'video' : 'img');
+  if (f.video) { el.controls = true; el.autoplay = true; }
+  el.src = fUrl(f.path) + '&inline=1';
+  $('#vBody').replaceChildren(el);
+  $('#vName').textContent = f.path.split('/').pop();
+  $('#vInfo').textContent = dateFmt.format(f.date) + ' · ' + bytes(f.size);
+  $('#vDl').href = fUrl(f.path);
+  $('#view').classList.remove('hidden');
+}
+function closeView() { gallery.open = -1; $('#vBody').replaceChildren(); $('#view').classList.add('hidden'); }
+document.addEventListener('keydown', e => {
+  if (gallery.open < 0) return;
+  if (e.key === 'Escape') closeView();
+  if (e.key === 'ArrowLeft') show(gallery.open - 1);
+  if (e.key === 'ArrowRight') show(gallery.open + 1);
+});
+let swipe = null;
+$('#view').addEventListener('touchstart', e => { swipe = e.touches[0].clientX; }, {passive: true});
+$('#view').addEventListener('touchend', e => {
+  const d = e.changedTouches[0].clientX - swipe;
+  if (Math.abs(d) > 60) show(gallery.open + (d < 0 ? 1 : -1));
+}, {passive: true});
+
 const actions = {
+  showFiles: () => tab(false), showPhotos: () => tab(true),
+  vOpen: b => show(+b.dataset.i), vClose: closeView, vPrev: () => show(gallery.open - 1), vNext: () => show(gallery.open + 1),
   cd: b => goFiles(b.dataset.path),
   mkdir, rename: b => rename(b.dataset.path),
   pickFiles: () => $('#fPick').click(),
@@ -530,6 +647,7 @@ dropBox.addEventListener('drop', async e => {
 
 renderFiles();
 pollTransfers();
+if (stored('tab') === 'foto') tab(true);
 </script>
 </body>
 </html>

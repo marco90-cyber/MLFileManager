@@ -29,3 +29,7 @@ MLFileManager è software libero distribuito con licenza [GPL-3.0](LICENSE).
 
 Parte dell'accesso da browser (`net/WebFiles.kt` e la pagina `assets/web.html`) deriva da
 [Homedroid](https://github.com/sudiptacmd/homedroid) di Sudipta Goswami, GPL-3.0.
+
+## Galleria dal browser
+
+Nella pagina web, la scheda **Foto** mostra le foto e i video di una cartella (per esempio il backup di MLFoto) divisi per giorno, a schermo intero e con i video.

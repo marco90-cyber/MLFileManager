@@ -51,6 +51,8 @@ class HttpServer(
             when (session.uri) {
                 "/", "/browse" -> newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", webPage)
                 "/api/list" -> list(param(session, "path") ?: "/")
+                "/api/photos" -> photos(param(session, "path") ?: "/")
+                "/thumb" -> thumb(param(session, "path") ?: "")
                 "/dl" -> download(session, param(session, "path") ?: "")
                 "/put" -> put(session)
                 "/api/transfers" -> newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", Transfers.json()).apply {
@@ -205,6 +207,25 @@ class HttpServer(
         Net.scan(f)
         return if (ok) newFixedLengthResponse(Response.Status.OK, "text/plain", "OK")
         else newFixedLengthResponse(Response.Status.CONFLICT, "text/plain", "Impossibile eliminare")
+    }
+
+    /** Tutte le foto e i video sotto una cartella, per la galleria. */
+    private fun photos(path: String): Response {
+        val dir = resolve(path)
+        if (dir == null || !dir.isDirectory) return text(Response.Status.NOT_FOUND, "Cartella non trovata")
+        val json = WebGallery.list(fs, dir, showHidden)
+        return newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", json.toString()).apply {
+            addHeader("Cache-Control", "no-store")
+        }
+    }
+
+    private fun thumb(path: String): Response {
+        val f = resolve(path)
+        val bytes = if (f != null && f.isFile) WebGallery.thumbnail(f) else null
+        if (bytes == null) return text(Response.Status.NOT_FOUND, "Miniatura non disponibile")
+        return newFixedLengthResponse(Response.Status.OK, "image/jpeg", bytes.inputStream(), bytes.size.toLong()).apply {
+            addHeader("Cache-Control", "private, max-age=86400")
+        }
     }
 
     /** Il contenuto di una cartella per la pagina web. */
