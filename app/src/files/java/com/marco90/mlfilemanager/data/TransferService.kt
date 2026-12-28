@@ -16,6 +16,7 @@ import android.os.Looper
 import android.os.PowerManager
 import com.marco90.mlfilemanager.MainActivity
 import com.marco90.mlfilemanager.R
+import com.marco90.mlfilemanager.net.Net
 import com.marco90.mlfilemanager.net.Transfers
 
 /**
@@ -93,6 +94,8 @@ class TransferService : Service() {
         if (speed > 0 && !paused && jobs.none { it.waiting }) lines += "${formatSize(speed, binary)}/s" +
             (if (total > 0) " · ${Transfers.etaText((total - done) / speed)} rimanenti" else "")
         jobs.firstOrNull()?.current?.takeIf { it.isNotEmpty() }?.let { lines += it }
+        val server = Net.status.value
+        if (server.running) lines += if (server.clients > 0) "Server collegato (${server.clients})" else "Server attivo"
         val text = lines.joinToString("\n").ifEmpty { "Preparazione…" }
 
         val b = Notification.Builder(this, CHANNEL)

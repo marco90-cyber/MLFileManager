@@ -70,7 +70,7 @@ fun ServerRoot() {
             fun back() { page = if (page == Page.LOG) Page.UPDATES else if (page == Page.UPDATES) Page.SETTINGS else Page.SERVER }
             BackHandler(enabled = page != Page.SERVER) { back() }
             when (page) {
-                Page.SERVER -> ServerScreen { page = Page.SETTINGS }
+                Page.SERVER -> ServerScreen(onSettings = { page = Page.SETTINGS })
                 Page.SETTINGS -> ServerSettings(::back, { page = Page.UPDATES }, { page = Page.LOG })
                 Page.UPDATES -> UpdatesScreen(::back) { page = Page.LOG }
                 Page.LOG -> LogScreen(::back)

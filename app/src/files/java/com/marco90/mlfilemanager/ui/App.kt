@@ -75,6 +75,7 @@ sealed interface Screen {
     data class Search(val path: String) : Screen
     data object Analysis : Screen
     data object Devices : Screen
+    data object Network : Screen
     data object Settings : Screen
     data object Trash : Screen
     data object Updates : Screen
@@ -161,6 +162,7 @@ fun AppRoot() {
                     is Screen.Search -> BrowserScreen(nav, Source.Search(File(s.path)))
                     Screen.Analysis -> AnalysisScreen(nav)
                     Screen.Devices -> DevicesScreen(nav)
+                    Screen.Network -> ServerScreen(onBack = { nav.pop() })
                     Screen.Settings -> SettingsScreen(nav)
                     Screen.Trash -> TrashScreen(nav)
                     Screen.Updates -> UpdatesScreen({ nav.pop() }, { nav.push(Screen.Log) })

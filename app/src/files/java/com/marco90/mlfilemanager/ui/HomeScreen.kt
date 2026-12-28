@@ -82,6 +82,7 @@ import com.marco90.mlfilemanager.data.ROOT
 import com.marco90.mlfilemanager.data.StorageInfo
 import com.marco90.mlfilemanager.data.Trash
 import com.marco90.mlfilemanager.data.formatSize
+import com.marco90.mlfilemanager.net.Net
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -94,6 +95,7 @@ fun HomeScreen(nav: Nav) {
     val s = AppSettings.get(ctx)
     val cs = MaterialTheme.colorScheme
     val changed by FileOps.changed.collectAsStateWithLifecycle()
+    val net by Net.status.collectAsStateWithLifecycle()
 
     val storage by produceState<StorageInfo?>(null, changed) { value = withContext(Dispatchers.IO) { Media.storage(ctx) } }
     val stats = remember { mutableStateMapOf<Cat, CatStat>() }
@@ -174,7 +176,7 @@ fun HomeScreen(nav: Nav) {
         SectionTitle("Categorie")
         val tiles = buildList<Cat?> {
             add(Cat.DOWNLOAD); add(Cat.IMAGES); add(Cat.AUDIO); add(Cat.VIDEO); add(Cat.DOCUMENTS); add(Cat.RECENT)
-            add(null) // Dispositivi
+            add(null) // Strumenti/Rete
             add(Cat.TRASH)
         }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -182,7 +184,7 @@ fun HomeScreen(nav: Nav) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     rowCats.forEach { c ->
                         if (c == null) {
-                            ToolsTile("In rete", Modifier.weight(1f)) { nav.push(Screen.Devices) }
+                            ToolsTile(if (net.running) "Attivo" else "Accesso e dispositivi", Modifier.weight(1f)) { nav.push(Screen.Devices) }
                         } else CategoryTile(c, stats[c], s.binaryUnits, Modifier.weight(1f)) {
                             when (c) {
                                 Cat.DOWNLOAD -> nav.openFolder(File(ROOT, Environment.DIRECTORY_DOWNLOADS))
@@ -191,7 +193,7 @@ fun HomeScreen(nav: Nav) {
                             }
                         }
                     }
-                    repeat(3 - rowCats.size) { Spacer(Modifier.weight(1f)) }
+                    repeat(2 - rowCats.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -387,7 +389,7 @@ private fun ToolsTile(sub: String, modifier: Modifier, onClick: () -> Unit) {
     ) {
         ToneIcon(Icons.Outlined.Devices, Tones.orange, 44.dp, 16.dp, 24.dp)
         Column {
-            Text("Dispositivi", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Strumenti/Rete", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(sub, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

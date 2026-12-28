@@ -80,7 +80,7 @@ import com.marco90.mlfilemanager.net.Tailscale
 import kotlinx.coroutines.delay
 
 @Composable
-fun ServerScreen(onSettings: () -> Unit) {
+fun ServerScreen(onBack: (() -> Unit)? = null, onSettings: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val s = AppSettings.get(ctx)
     val cs = MaterialTheme.colorScheme
@@ -100,8 +100,12 @@ fun ServerScreen(onSettings: () -> Unit) {
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("MLFoto Server", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(start = 16.dp))
-            IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Impostazioni") }
+            if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") }
+            Text(
+                if (onBack != null) "Accesso da rete" else "MLFoto Server", style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f).padding(start = if (onBack != null) 0.dp else 16.dp)
+            )
+            if (onSettings != null) IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Impostazioni") }
         }
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 24.dp),
@@ -204,7 +208,7 @@ fun ServerScreen(onSettings: () -> Unit) {
                     } catch (_: Exception) { }
                 },
                 modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth()
-            ) { Text("Togli il risparmio batteria a MLFoto Server") }
+            ) { Text("Togli il risparmio batteria all'app") }
             if (st.running) Text(
                 "Per cambiare le opzioni arresta prima il servizio",
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, textAlign = TextAlign.Center,

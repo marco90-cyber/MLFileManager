@@ -21,6 +21,8 @@ import kotlin.math.roundToInt
  * Lavora su questo dispositivo, finché il server è acceso.
  */
 object Indexer {
+    const val AVAILABLE = true
+
     /** In ogni cartella richiesta da MLFoto: "nome|misura <tab> cose <tab> testo". */
     private const val INDEX = ".mlindex.txt"
     private val IMAGES = setOf("jpg", "jpeg", "png", "webp", "heic", "heif")

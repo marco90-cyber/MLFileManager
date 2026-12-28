@@ -110,8 +110,9 @@ fun DevicesSection(nav: Nav) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val settings = AppSettings.get(ctx)
-    // La ricerca gira solo se è accesa
-    val searching = settings.discoverDevices
+    val net by com.marco90.mlfilemanager.net.Net.status.collectAsStateWithLifecycle()
+    // La ricerca gira solo se è accesa e se l'Accesso da rete di questo telefono è spento
+    val searching = settings.discoverDevices && !net.running
     DisposableEffect(searching) {
         if (searching) Discovery.start(ctx)
         onDispose { if (searching) Discovery.stop() }
@@ -140,6 +141,7 @@ fun DevicesSection(nav: Nav) {
                 Text(
                     when {
                         searching -> "Ricerca attiva sulla stessa Wi-Fi"
+                        settings.discoverDevices && net.running -> "In pausa: l'Accesso da rete di questo telefono è attivo"
                         else -> "Trova gli altri dispositivi sulla stessa Wi-Fi"
                     },
                     style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant

@@ -95,6 +95,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
+    // Accesso da browser (tutte e due)
+    implementation("org.nanohttpd:nanohttpd:2.3.1")
+
     // File manager: anteprime, lettore video e audio, client FTP
     "filesImplementation"("io.coil-kt:coil-compose:2.7.0")
     "filesImplementation"("io.coil-kt:coil-video:2.7.0")
@@ -102,8 +105,7 @@ dependencies {
     "filesImplementation"("androidx.media3:media3-ui:1.4.1")
     "filesImplementation"("commons-net:commons-net:3.11.1")
 
-    // Server MLFoto: accesso da browser e riconoscimento di cose e testo nelle foto
-    "serverImplementation"("org.nanohttpd:nanohttpd:2.3.1")
+    // Server MLFoto: riconoscimento di cose e testo nelle foto
     "serverImplementation"("com.google.mlkit:text-recognition:16.0.1")
     "serverImplementation"("com.google.mlkit:image-labeling:17.0.9")
 

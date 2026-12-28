@@ -275,7 +275,7 @@ class FtpServer(
                 "ABOR" -> reply("226 OK")
                 "SITE" -> {
                     // SITE INDEX <cartella>: analizza le foto per la ricerca (lo usa MLFoto); risponde quante mancano
-                    if (arg.startsWith("INDEX ", ignoreCase = true)) {
+                    if (Indexer.AVAILABLE && arg.startsWith("INDEX ", ignoreCase = true)) {
                         val dir = resolve(arg.substringAfter(' '))
                         if (dir != null && dir.isDirectory) reply("200 ${Indexer.request(dir, keep = true)}")
                         else reply("550 Folder not found")

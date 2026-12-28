@@ -11,6 +11,7 @@ Ogni Release contiene due APK. Hanno lo stesso identificativo: su un dispositivo
 - Home con spazio usato, memorie (anche micro SD e USB), categorie e server salvati
 - Sfoglia, cerca, copia, sposta, rinomina, elimina (con cestino), condividi
 - Visualizzatore foto, lettore video e musica
+- **Accesso da rete**: server FTP e dal browser, per passare file al PC
 - Analisi archiviazione: categorie, file grandi, download duplicati
 - Dispositivi: ricerca in rete e collegamento FTP agli altri, anche fuori casa con Tailscale
 
