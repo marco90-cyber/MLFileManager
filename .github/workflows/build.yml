@@ -54,16 +54,14 @@ jobs:
           fi
           exit $st
 
-      - name: Rinomina gli APK
+      - name: Rinomina l'APK
         run: |
           cp app/build/outputs/apk/files/release/app-files-release.apk MLFileManager.apk
-          cp app/build/outputs/apk/server/release/app-server-release.apk MLFotoServer.apk
 
       - name: Verifica la firma
         shell: bash
         run: |
           SIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
-          "$SIGNER" verify --print-certs MLFotoServer.apk
           "$SIGNER" verify --print-certs MLFileManager.apk | tee signer.txt
           ls -l *.apk | awk '{printf "::notice::%s %.1f MB\n", $NF, $5/1000000}'
           SHA=$(grep -m1 "SHA-256 digest" signer.txt | sed 's/.*: //')
@@ -74,7 +72,6 @@ jobs:
           name: MLFileManager
           path: |
             MLFileManager.apk
-            MLFotoServer.apk
 
       # Ogni build diventa una Release; l'ultima è sempre quella segnata come "Latest".
       - name: Pubblica la Release
@@ -84,12 +81,10 @@ jobs:
           TAG="v1.0.${{ github.run_number }}"
           MSG=$(git log -1 --pretty=%B | grep -v -E "^(Co-Authored-By|Claude-Session):" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')
           printf '%s\n\n%s\nCertificato SHA-256: %s\n' "$MSG" "$SIGN_NOTE" "$CERT_SHA256" > notes.txt
-          # MLFileManager.apk va caricato per primo: le versioni vecchie dell'app prendono il primo APK.
           gh release create "$TAG" MLFileManager.apk \
             --title "MLFileManager $TAG" \
             --notes-file notes.txt \
             --draft
-          gh release upload "$TAG" MLFotoServer.apk
           gh release edit "$TAG" --draft=false --latest
 
       - name: Salva il log degli errori nel ramo ci-log (solo se la build fallisce)

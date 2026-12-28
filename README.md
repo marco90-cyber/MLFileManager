@@ -2,11 +2,7 @@
 
 Gestore di file per Android delle **MLapps**, ispirato a File Manager+, in stile Material You con il tema condiviso [MLTheme](https://github.com/marco90-cyber/MLTheme).
 
-## Due app
-
-Ogni Release contiene due APK. Hanno lo stesso identificativo: su un dispositivo se ne installa **una sola**.
-
-### MLFileManager (`MLFileManager.apk`)
+## Cosa fa
 
 - Home con spazio usato, memorie (anche micro SD e USB), categorie e server salvati
 - Sfoglia, cerca, copia, sposta, rinomina, elimina (con cestino), condividi
@@ -15,11 +11,7 @@ Ogni Release contiene due APK. Hanno lo stesso identificativo: su un dispositivo
 - Analisi archiviazione: categorie, file grandi, download duplicati
 - Dispositivi: ricerca in rete e collegamento FTP agli altri, anche fuori casa con Tailscale
 
-### MLFoto Server (`MLFotoServer.apk`, solo 64 bit)
-
-- Server **FTP** e accesso dal **browser**, con galleria foto
-- Riconosce cose e testo nelle foto ricevute (ML Kit, in locale): la galleria ha la ricerca e MLFoto ne usa i risultati
-- Trasferimenti in corso, avvio automatico, Tailscale
+Il server per MLFoto (prima `MLFotoServer.apk`) ora è in [MlServer](https://github.com/marco90-cyber/MlServer).
 
 ## Requisiti
 
@@ -27,7 +19,7 @@ Android 12 o successivo, con il permesso **Accesso a tutti i file**.
 
 ## APK
 
-Ogni modifica su `main` viene compilata da GitHub Actions: gli APK si trovano nella sezione **Releases**.
+Ogni modifica su `main` viene compilata da GitHub Actions: l'APK si trova nella sezione **Releases**.
 
 ## Licenza
 

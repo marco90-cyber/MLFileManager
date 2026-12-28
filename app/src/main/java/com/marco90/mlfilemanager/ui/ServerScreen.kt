@@ -102,7 +102,7 @@ fun ServerScreen(onBack: (() -> Unit)? = null, onSettings: (() -> Unit)? = null)
         Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") }
             Text(
-                if (onBack != null) "Accesso da rete" else "MLFoto Server", style = MaterialTheme.typography.titleLarge,
+                if (onBack != null) "Accesso da rete" else "MLFileManager", style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f).padding(start = if (onBack != null) 0.dp else 16.dp)
             )
             if (onSettings != null) IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Impostazioni") }

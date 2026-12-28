@@ -21,18 +21,12 @@ android {
         versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
     }
 
-    // Due app dallo stesso codice: il file manager (per tutti) e il server per MLFoto (un solo dispositivo).
-    // Stesso applicationId: ognuna si installa sopra la vecchia MLFileManager senza perdere le impostazioni.
+    // Il server per MLFoto ora è l'app MlServer; la cartella src/files resta il "flavor" del file manager.
     flavorDimensions += "app"
     productFlavors {
         create("files") {
             dimension = "app"
             buildConfigField("String", "APK_NAME", "\"MLFileManager.apk\"")
-        }
-        create("server") {
-            dimension = "app"
-            buildConfigField("String", "APK_NAME", "\"MLFotoServer.apk\"")
-            ndk { abiFilters += "arm64-v8a" }
         }
     }
 
@@ -95,7 +89,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
-    // Accesso da browser (tutte e due)
+    // Accesso da browser
     implementation("org.nanohttpd:nanohttpd:2.3.1")
 
     // File manager: anteprime, lettore video e audio, client FTP
@@ -104,10 +98,6 @@ dependencies {
     "filesImplementation"("androidx.media3:media3-exoplayer:1.4.1")
     "filesImplementation"("androidx.media3:media3-ui:1.4.1")
     "filesImplementation"("commons-net:commons-net:3.11.1")
-
-    // Server MLFoto: riconoscimento di cose e testo nelle foto
-    "serverImplementation"("com.google.mlkit:text-recognition:16.0.1")
-    "serverImplementation"("com.google.mlkit:image-labeling:17.0.9")
 
     // Serve solo per il tema XML Material3 della finestra
     implementation("com.google.android.material:material:1.12.0")
