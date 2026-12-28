@@ -294,6 +294,7 @@ private fun AddDeviceDialog(onDismiss: () -> Unit, onOk: (RemoteDevice) -> Unit)
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("") }
     var host by remember { mutableStateOf("") }
+    var alt by remember { mutableStateOf("") }
     var port by remember { mutableStateOf(AppSettings.get(ctx).netPort.toString()) }
     var user by remember { mutableStateOf("mlapps") }
     var pass by remember { mutableStateOf("") }
@@ -311,6 +312,10 @@ private fun AddDeviceDialog(onDismiss: () -> Unit, onOk: (RemoteDevice) -> Unit)
                 )
                 OutlinedTextField(
                     host, { host = it; error = null }, label = { Text("Indirizzo IP") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    alt, { alt = it; error = null }, label = { Text("IP Tailscale (facoltativo)") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -342,7 +347,10 @@ private fun AddDeviceDialog(onDismiss: () -> Unit, onOk: (RemoteDevice) -> Unit)
                 val h = raw.substringBefore(':')
                 val p = (if (':' in raw) raw.substringAfter(':') else port.trim()).toIntOrNull()?.takeIf { it in 1..65535 }
                 if (p == null) { error = "Porta non valida"; return@TextButton }
-                val d = RemoteDevice(name.trim().ifEmpty { h }, h, p, manual = true)
+                // Il secondo indirizzo usa la stessa porta
+                val a = alt.trim().removePrefix("ftp://").trimEnd('/').substringBefore(':')
+                val d = RemoteDevice(name.trim().ifEmpty { h }, h, p, manual = true, alt = a)
+                if (a.isNotEmpty()) DeviceStore.setAlt(ctx, d.key, a)
                 val l = RemoteLogin(user.trim(), pass)
                 busy = true; error = null
                 scope.launch {
