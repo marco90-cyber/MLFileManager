@@ -114,7 +114,7 @@ fun DevicesSection(nav: Nav) {
     // La ricerca gira solo se è accesa e se l'Accesso da rete di questo telefono è spento
     val searching = settings.discoverDevices && !net.running
     DisposableEffect(searching) {
-        if (searching) Discovery.start(ctx)
+        if (searching) Discovery.start(ctx) { DeviceStore.saved(ctx).map { it.device } }
         onDispose { if (searching) Discovery.stop() }
     }
     val foundNow by Discovery.devices.collectAsStateWithLifecycle()
