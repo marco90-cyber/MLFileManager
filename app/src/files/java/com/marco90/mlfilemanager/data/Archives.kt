@@ -121,19 +121,22 @@ object Archives {
      */
     fun extract(ctx: Context, file: File, dest: File, selected: List<String> = emptyList(), base: String = "") {
         val app = ctx.applicationContext
-        FileOps.launchOp(app, "Estrazione") { job ->
-            openAsking(app, file).use { reader ->
-                val wanted = reader.entries.filter { e -> selected.isEmpty() || selected.any { e.path == it || e.path.startsWith("$it/") } }
-                if (!dest.isDirectory && !dest.mkdirs()) throw IOException("Impossibile creare ${dest.name}")
-                val password = passwordFor(file, reader, wanted)
-                val (plan, skipped) = plan(wanted, dest, base)
-                job.totals(wanted.filter { it.index in plan }.sumOf { it.size }, plan.size)
-                val failed = reader.extract(plan, password, job)
-                plan.values.forEach { if (it.isFile) FileOps.touch(it) }
-                "Estratti ${plan.size - failed} file in «${dest.name}»" +
-                    (if (skipped > 0) ", $skipped saltati" else "") + (if (failed > 0) ", $failed non riusciti" else "")
-            }
-        }
+        FileOps.launchOp(app, "Estrazione") { job -> extractNow(app, file, dest, job, selected, base) }
+    }
+
+    /** L'estrazione vera e propria, dentro un'operazione già avviata. */
+    internal suspend fun extractNow(
+        app: Context, file: File, dest: File, job: JobTracker, selected: List<String> = emptyList(), base: String = "",
+    ): String = openAsking(app, file).use { reader ->
+        val wanted = reader.entries.filter { e -> selected.isEmpty() || selected.any { e.path == it || e.path.startsWith("$it/") } }
+        if (!dest.isDirectory && !dest.mkdirs()) throw IOException("Impossibile creare ${dest.name}")
+        val password = passwordFor(file, reader, wanted)
+        val (plan, skipped) = plan(wanted, dest, base)
+        job.totals(wanted.filter { it.index in plan }.sumOf { it.size }, plan.size)
+        val failed = reader.extract(plan, password, job)
+        plan.values.forEach { if (it.isFile) FileOps.touch(it) }
+        "Estratti ${plan.size - failed} file in «${dest.name}»" +
+            (if (skipped > 0) ", $skipped saltati" else "") + (if (failed > 0) ", $failed non riusciti" else "")
     }
 
     /** Dove va ogni file, chiedendo cosa fare per quelli che esistono già. */

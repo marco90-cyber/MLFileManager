@@ -61,6 +61,14 @@ import com.marco90.mlfilemanager.data.Kind
 import com.marco90.mlfilemanager.data.formatSize
 import com.marco90.mlfilemanager.data.installApk
 import com.marco90.mlfilemanager.data.openExternal
+import com.marco90.mlfilemanager.net.DeviceStore
+import com.marco90.mlfilemanager.net.RemoteDevice
+import com.marco90.mlfilemanager.net.RemoteItem
+import com.marco90.mlfilemanager.net.RemoteLogin
+import com.marco90.mlfilemanager.net.RemoteOps
+import com.marco90.mlfilemanager.net.RemoteSession
+import com.marco90.mlfilemanager.viewer.RemoteImagesScreen
+import com.marco90.mlfilemanager.viewer.RemoteTracks
 import com.marco90.mlfilemanager.viewer.AudioPlayerScreen
 import com.marco90.mlfilemanager.viewer.ImageViewerScreen
 import com.marco90.mlfilemanager.viewer.TextEditorScreen
@@ -85,7 +93,12 @@ sealed interface Screen {
     data object Trash : Screen
     data object Updates : Screen
     data object Log : Screen
-    data class Remote(val device: com.marco90.mlfilemanager.net.RemoteDevice) : Screen
+    data class Remote(val device: RemoteDevice, val path: String = "/") : Screen
+    data class RemoteImages(val device: RemoteDevice, val items: List<RemoteItem>, val index: Int) : Screen
+    data class RemoteVideo(val device: RemoteDevice, val item: RemoteItem) : Screen
+    data class RemoteAudio(val device: RemoteDevice, val items: List<RemoteItem>, val index: Int) : Screen
+    /** File di testo di un server: si modifica la copia [local] e a ogni salvataggio torna sul server. */
+    data class RemoteText(val device: RemoteDevice, val remote: String, val local: String) : Screen
     data class Images(val paths: List<String>, val index: Int) : Screen
     data class Video(val path: String) : Screen
     data class Audio(val paths: List<String>, val index: Int) : Screen
@@ -176,7 +189,20 @@ fun AppRoot() {
                     Screen.Trash -> TrashScreen(nav)
                     Screen.Updates -> UpdatesScreen({ nav.pop() }, { nav.push(Screen.Log) })
                     Screen.Log -> LogScreen { nav.pop() }
-                    is Screen.Remote -> RemoteScreen(nav, s.device)
+                    is Screen.Remote -> RemoteScreen(nav, s.device, s.path)
+                    is Screen.RemoteImages -> WithLogin(nav, s.device) { RemoteImagesScreen(nav, s.device, it, s.items, s.index) }
+                    is Screen.RemoteVideo -> WithLogin(nav, s.device) {
+                        VideoPlayerScreen(nav, s.item.path, RemoteTracks(s.device, it, listOf(s.item)))
+                    }
+                    is Screen.RemoteAudio -> WithLogin(nav, s.device) {
+                        AudioPlayerScreen(nav, s.items.map { i -> i.path }, s.index, RemoteTracks(s.device, it, s.items))
+                    }
+                    is Screen.RemoteText -> WithLogin(nav, s.device) { login ->
+                        TextEditorScreen(nav, s.local) { file ->
+                            val session = RemoteSession(s.device, login)
+                            try { session.replaceFile(file, s.remote); RemoteOps.notifyChanged() } finally { session.close() }
+                        }
+                    }
                     is Screen.Images -> ImageViewerScreen(nav, s.paths, s.index)
                     is Screen.Video -> VideoPlayerScreen(nav, s.path)
                     is Screen.Audio -> AudioPlayerScreen(nav, s.paths, s.index)
@@ -190,6 +216,14 @@ fun AppRoot() {
             AppUpdateHost()
         }
     }
+}
+
+/** Schermate che leggono da un server: la password si chiede a DeviceStore, non viaggia nella pila (finisce nel registro). */
+@Composable
+private fun WithLogin(nav: Nav, device: RemoteDevice, content: @Composable (RemoteLogin) -> Unit) {
+    val ctx = LocalContext.current
+    val login = remember { DeviceStore.login(ctx, device) }
+    if (login == null) LaunchedEffect(Unit) { nav.pop() } else content(login)
 }
 
 /** Apre un file con il visualizzatore giusto (o con un'altra app). */

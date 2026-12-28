@@ -180,7 +180,7 @@ fun BrowserScreen(nav: Nav, source: Source) {
                     val match = searchFilter(typeFilter, sizeFilter, dateFilter)
                     val out = dir.walkTopDown()
                         .onEnter { d -> ensureActive(); d == dir || s.showHidden || !d.name.startsWith(".") }
-                        .filter { f -> f != dir && f.name.contains(q, ignoreCase = true) && (s.showHidden || !f.name.startsWith(".")) && match(f) }
+                        .filter { f -> f != dir && f.name.contains(q, ignoreCase = true) && (s.showHidden || !f.name.startsWith(".")) && match(f.name, f.isDirectory, { f.length() }, { f.lastModified() }) }
                         .take(1000) // si ferma al millesimo risultato invece di scorrere tutta la memoria
                         .map { FileItem(it) }
                         .toList()
@@ -367,8 +367,8 @@ fun BrowserScreen(nav: Nav, source: Source) {
             when {
                 selecting -> SelectionActionBar(
                     listOf(
-                        BarItem("Copia", Icons.Outlined.ContentCopy) { FileOps.clipboard = Clipboard(selItems.map { it.file }, cut = false); selected.clear() },
-                        BarItem("Taglia", Icons.Outlined.ContentCut) { FileOps.clipboard = Clipboard(selItems.map { it.file }, cut = true); selected.clear() },
+                        BarItem("Copia", Icons.Outlined.ContentCopy) { FileOps.clipboard = Clipboard(selItems.map { it.file }, cut = false); com.marco90.mlfilemanager.net.RemoteClip.value = null; selected.clear() },
+                        BarItem("Taglia", Icons.Outlined.ContentCut) { FileOps.clipboard = Clipboard(selItems.map { it.file }, cut = true); com.marco90.mlfilemanager.net.RemoteClip.value = null; selected.clear() },
                         BarItem("Rinomina", Icons.Outlined.DriveFileRenameOutline, enabled = selItems.size == 1) { if (selItems.size == 1) dialog = Dlg.Rename(selItems[0]) },
                         BarItem("Comprimi", Icons.Outlined.FolderZip) { dialog = Dlg.Zip(selItems) },
                         BarItem("Elimina", Icons.Outlined.Delete) {
@@ -460,27 +460,27 @@ fun BrowserScreen(nav: Nav, source: Source) {
     }
 }
 
-private val SEARCH_TYPES = listOf(
+internal val SEARCH_TYPES = listOf(
     "Tutti" to null, "Cartelle" to Kind.FOLDER, "Immagini" to Kind.IMAGE, "Video" to Kind.VIDEO, "Audio" to Kind.AUDIO,
     "Documenti" to Kind.DOCUMENT, "Testo" to Kind.TEXT, "Archivi" to Kind.ARCHIVE, "APK" to Kind.APK
 )
-private val SEARCH_SIZES = listOf("Qualsiasi" to 0L, "Oltre 1 MB" to 1_000_000L, "Oltre 10 MB" to 10_000_000L, "Oltre 100 MB" to 100_000_000L, "Oltre 1 GB" to 1_000_000_000L)
+internal val SEARCH_SIZES = listOf("Qualsiasi" to 0L, "Oltre 1 MB" to 1_000_000L, "Oltre 10 MB" to 10_000_000L, "Oltre 100 MB" to 100_000_000L, "Oltre 1 GB" to 1_000_000_000L)
 /** Giorni indietro (0 = da sempre). */
-private val SEARCH_DATES = listOf("Sempre" to 0, "Ultime 24 ore" to 1, "Ultimi 7 giorni" to 7, "Ultimi 30 giorni" to 30, "Ultimo anno" to 365)
+internal val SEARCH_DATES = listOf("Sempre" to 0, "Ultime 24 ore" to 1, "Ultimi 7 giorni" to 7, "Ultimi 30 giorni" to 30, "Ultimo anno" to 365)
 
-private fun searchFilter(type: Int, size: Int, date: Int): (File) -> Boolean {
+internal fun searchFilter(type: Int, size: Int, date: Int): (name: String, isDir: Boolean, size: () -> Long, modified: () -> Long) -> Boolean {
     val kind = SEARCH_TYPES[type].second
     val min = SEARCH_SIZES[size].second
     val since = SEARCH_DATES[date].second.let { if (it == 0) 0L else System.currentTimeMillis() - it * 86_400_000L }
-    return { f ->
-        (kind == null || (if (f.isDirectory) kind == Kind.FOLDER else kindOf(f.name) == kind)) &&
-            (min == 0L || (f.isFile && f.length() > min)) &&
-            (since == 0L || f.lastModified() >= since)
+    return { name, isDir, length, modified ->
+        (kind == null || (if (isDir) kind == Kind.FOLDER else kindOf(name) == kind)) &&
+            (min == 0L || (!isDir && length() > min)) &&
+            (since == 0L || modified() >= since)
     }
 }
 
 @Composable
-private fun FilterMenu(title: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+internal fun FilterMenu(title: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         FilterChip(selected = selected > 0, onClick = { open = true }, label = { Text(if (selected > 0) options[selected] else title) })
@@ -491,7 +491,7 @@ private fun FilterMenu(title: String, options: List<String>, selected: Int, onSe
 }
 
 @Composable
-private fun MenuItem(text: String, icon: ImageVector, onClick: () -> Unit) {
+internal fun MenuItem(text: String, icon: ImageVector, onClick: () -> Unit) {
     DropdownMenuItem(text = { Text(text) }, leadingIcon = { Icon(icon, null) }, onClick = onClick)
 }
 
@@ -561,7 +561,7 @@ private fun Breadcrumb(nav: Nav, dir: File) {
 @Composable
 fun FileRow(
     item: FileItem, selected: Boolean, thumbnails: Boolean, datePattern: String, binary: Boolean,
-    showPath: Boolean = false, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null,
+    showPath: Boolean = false, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null, subtitle: String? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     Row(
@@ -572,7 +572,7 @@ fun FileRow(
         FileThumb(item, thumbnails, selected)
         Column(Modifier.weight(1f)) {
             Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val sub = if (item.isDir) itemsLabel(item.children) else formatSize(item.size, binary)
+            val sub = subtitle ?: if (item.isDir) itemsLabel(item.children) else formatSize(item.size, binary)
             Text(
                 if (showPath) "$sub · ${item.file.parent?.removePrefix(ROOT.absolutePath)?.ifEmpty { "/" } ?: ""}" else sub,
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis

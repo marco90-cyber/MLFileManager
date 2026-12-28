@@ -299,7 +299,7 @@ object FileOps {
      * Comprime [sources] (file e cartelle, con il loro nome) in [target] mostrando l'avanzamento.
      * Usato sia da «Comprimi» sia da «Condividi» per le cartelle.
      */
-    private suspend fun zipTo(
+    internal suspend fun zipTo(
         target: File, sources: List<File>, job: JobTracker,
         level: CompressionLevel = CompressionLevel.NORMAL, password: String? = null, compatible: Boolean = false,
     ) {

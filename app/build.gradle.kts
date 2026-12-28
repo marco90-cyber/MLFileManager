@@ -98,6 +98,7 @@ dependencies {
     "filesImplementation"("io.coil-kt:coil-compose:2.7.0")
     "filesImplementation"("io.coil-kt:coil-video:2.7.0")
     "filesImplementation"("androidx.media3:media3-exoplayer:1.4.1")
+    "filesImplementation"("androidx.media3:media3-datasource:1.4.1")
     "filesImplementation"("androidx.media3:media3-ui:1.4.1")
     "filesImplementation"("commons-net:commons-net:3.11.1")
     // Archivi: ZIP (anche con password) e, in sola lettura, RAR, 7z, TAR

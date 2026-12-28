@@ -14,6 +14,7 @@ Gestore di file per Android delle **MLapps**, ispirato a File Manager+, in stile
 - **Accesso da rete**: server FTP e dal browser, per passare file al PC
 - Analisi archiviazione: categorie, file grandi, download duplicati
 - Dispositivi: ricerca in rete e collegamento FTP agli altri, anche fuori casa con Tailscale
+- Server come la memoria del telefono: ricerca con filtri, copia/taglia/incolla (anche tra server), comprimi ed estrai, condividi, proprietà, nuovo file e modifica dei testi, foto da scorrere, video e musica in streaming
 
 Il server per MLFoto (prima `MLFotoServer.apk`) ora è in [MlServer](https://github.com/marco90-cyber/MlServer).
 

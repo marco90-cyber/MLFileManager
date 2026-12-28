@@ -1,5 +1,6 @@
 package com.marco90.mlfilemanager.viewer
 
+import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.view.ViewGroup
@@ -32,6 +33,8 @@ import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.RepeatOne
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Shuffle
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,7 +67,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.marco90.mlfilemanager.net.RemoteDevice
+import com.marco90.mlfilemanager.net.RemoteItem
+import com.marco90.mlfilemanager.net.RemoteLogin
+import com.marco90.mlfilemanager.net.RemoteOps
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.marco90.mlfilemanager.data.openExternal
@@ -75,16 +84,49 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/** File di un server da riprodurre in streaming: gli stessi indici dei percorsi passati al lettore. */
+class RemoteTracks(val device: RemoteDevice, val login: RemoteLogin, val items: List<RemoteItem>)
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private fun buildPlayer(ctx: Context, remote: RemoteTracks?): ExoPlayer {
+    val b = ExoPlayer.Builder(ctx)
+    if (remote != null) b.setMediaSourceFactory(DefaultMediaSourceFactory(FtpDataSource.Factory(remote.device, remote.login, remote.items)))
+    return b.build()
+}
+
+/** Condividi o «Apri con»: un file del server va prima scaricato. */
+private fun withFile(ctx: Context, remote: RemoteTracks?, index: Int, path: String, then: (Context, File) -> Unit) {
+    if (remote == null) then(ctx, File(path))
+    else {
+        RemoteOps.fetchFor(remote.device, remote.login, listOf(remote.items[index])) { files -> files.firstOrNull()?.let { then(ctx, it) } }
+    }
+}
+
+@Composable
+private fun PlayError(message: String, onDismiss: () -> Unit, onOpen: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Impossibile riprodurre") },
+        text = { Text(message) },
+        confirmButton = { TextButton(onClick = { onDismiss(); onOpen() }) { Text("Apri con un'altra app") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Chiudi") } }
+    )
+}
+
 // ---------------- Video ----------------
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-fun VideoPlayerScreen(nav: Nav, path: String) {
+fun VideoPlayerScreen(nav: Nav, path: String, remote: RemoteTracks? = null) {
     val ctx = LocalContext.current
     val file = File(path)
+    var failure by remember { mutableStateOf<String?>(null) }
     val player = remember {
-        ExoPlayer.Builder(ctx).build().apply {
-            setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+        buildPlayer(ctx, remote).apply {
+            addListener(object : Player.Listener {
+                override fun onPlayerError(error: PlaybackException) { failure = error.cause?.message ?: error.errorCodeName }
+            })
+            setMediaItem(MediaItem.fromUri(if (remote == null) Uri.fromFile(file) else remoteUri(remote.items[0])))
             prepare()
             playWhenReady = true
         }
@@ -109,21 +151,23 @@ fun VideoPlayerScreen(nav: Nav, path: String) {
         ) {
             IconButton(onClick = { nav.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro", tint = Color.White) }
             Text(file.name, color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            IconButton(onClick = { shareFiles(ctx, listOf(file)) }) { Icon(Icons.Outlined.Share, "Condividi", tint = Color.White) }
-            IconButton(onClick = { player.pause(); openExternal(ctx, file) }) { Icon(Icons.Outlined.OpenInNew, "Apri con", tint = Color.White) }
+            IconButton(onClick = { withFile(ctx, remote, 0, path) { c, f -> shareFiles(c, listOf(f)) } }) { Icon(Icons.Outlined.Share, "Condividi", tint = Color.White) }
+            IconButton(onClick = { player.pause(); withFile(ctx, remote, 0, path) { c, f -> openExternal(c, f) } }) { Icon(Icons.Outlined.OpenInNew, "Apri con", tint = Color.White) }
         }
     }
+    failure?.let { m -> PlayError(m, { failure = null }) { withFile(ctx, remote, 0, path) { c, f -> openExternal(c, f) } } }
 }
 
 // ---------------- Musica ----------------
 
 @Composable
-fun AudioPlayerScreen(nav: Nav, paths: List<String>, start: Int) {
+fun AudioPlayerScreen(nav: Nav, paths: List<String>, start: Int, remote: RemoteTracks? = null) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val player = remember {
-        ExoPlayer.Builder(ctx).build().apply {
-            setMediaItems(paths.map { MediaItem.fromUri(Uri.fromFile(File(it))) }, start.coerceIn(0, (paths.size - 1).coerceAtLeast(0)), 0L)
+        buildPlayer(ctx, remote).apply {
+            val media = paths.mapIndexed { i, p -> MediaItem.fromUri(if (remote == null) Uri.fromFile(File(p)) else remoteUri(remote.items[i])) }
+            setMediaItems(media, start.coerceIn(0, (paths.size - 1).coerceAtLeast(0)), 0L)
             prepare()
             playWhenReady = true
         }
@@ -136,12 +180,14 @@ fun AudioPlayerScreen(nav: Nav, paths: List<String>, start: Int) {
     var repeat by remember { mutableIntStateOf(Player.REPEAT_MODE_OFF) }
     var shuffle by remember { mutableStateOf(false) }
     var meta by remember { mutableStateOf<MediaMetadata?>(null) }
+    var failure by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) {
         val l = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { index = player.currentMediaItemIndex }
             override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) { meta = mediaMetadata }
+            override fun onPlayerError(error: PlaybackException) { failure = error.cause?.message ?: error.errorCodeName }
         }
         player.addListener(l)
         onDispose { player.removeListener(l); player.release() }
@@ -155,7 +201,12 @@ fun AudioPlayerScreen(nav: Nav, paths: List<String>, start: Int) {
     }
 
     val file = File(paths.getOrElse(index) { paths.first() })
-    val art by produceState<ImageBitmap?>(null, file.path) {
+    val art by produceState<ImageBitmap?>(null, file.path, if (remote == null) null else meta?.artworkData) {
+        // Dal server la copertina arriva insieme al brano
+        if (remote != null) {
+            value = meta?.artworkData?.let { b -> android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() }
+            return@produceState
+        }
         value = withContext(Dispatchers.IO) {
             try {
                 MediaMetadataRetriever().use { r ->
@@ -170,8 +221,8 @@ fun AudioPlayerScreen(nav: Nav, paths: List<String>, start: Int) {
         Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { nav.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") }
             Text("${index + 1} di ${paths.size}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            IconButton(onClick = { shareFiles(ctx, listOf(file)) }) { Icon(Icons.Outlined.Share, "Condividi") }
-            IconButton(onClick = { player.pause(); openExternal(ctx, file) }) { Icon(Icons.Outlined.OpenInNew, "Apri con") }
+            IconButton(onClick = { withFile(ctx, remote, index, file.path) { c, f -> shareFiles(c, listOf(f)) } }) { Icon(Icons.Outlined.Share, "Condividi") }
+            IconButton(onClick = { player.pause(); withFile(ctx, remote, index, file.path) { c, f -> openExternal(c, f) } }) { Icon(Icons.Outlined.OpenInNew, "Apri con") }
         }
         Column(
             Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 12.dp),
@@ -233,6 +284,7 @@ fun AudioPlayerScreen(nav: Nav, paths: List<String>, start: Int) {
             }
         }
     }
+    failure?.let { m -> PlayError(m, { failure = null }) { withFile(ctx, remote, index, file.path) { c, f -> openExternal(c, f) } } }
 }
 
 private fun time(ms: Long): String {

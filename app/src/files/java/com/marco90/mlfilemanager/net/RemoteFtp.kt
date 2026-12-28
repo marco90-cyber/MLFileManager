@@ -31,6 +31,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
 import java.io.FileInputStream
+import com.marco90.mlfilemanager.data.Archives
+import net.lingala.zip4j.model.enums.CompressionLevel
 import java.io.FileOutputStream
 import java.io.IOException
 import java.time.Duration
@@ -44,7 +46,7 @@ class LoginException(message: String) : IOException(message)
 data class RemoteItem(val name: String, val path: String, val isDir: Boolean, val size: Long, val modified: Long)
 
 /** Elementi copiati da un altro dispositivo, da incollare in una cartella del telefono. */
-data class RemoteClipData(val device: RemoteDevice, val login: RemoteLogin, val items: List<RemoteItem>)
+data class RemoteClipData(val device: RemoteDevice, val login: RemoteLogin, val items: List<RemoteItem>, val cut: Boolean = false)
 
 object RemoteClip {
     var value by mutableStateOf<RemoteClipData?>(null)
@@ -206,6 +208,26 @@ class RemoteSession(val device: RemoteDevice, val login: RemoteLogin) {
             RemoteFtp.list(c, it.path).forEach { ch -> deleteRec(c, ch) }
             if (!c.removeDirectory(it.path)) throw IOException("Impossibile eliminare ${it.name}")
         } else if (!c.deleteFile(it.path)) throw IOException("Impossibile eliminare ${it.name}")
+    }
+
+    /** Scarica un file intero in [target] (usato per le foto da sfogliare). */
+    suspend fun fetch(path: String, target: File) = use { c ->
+        val part = File(target.parentFile, target.name + ".part")
+        try {
+            val ok = FileOutputStream(part).use { c.retrieveFile(path, it) }
+            if (!ok || !part.renameTo(target)) throw IOException("Impossibile scaricare il file")
+        } finally { part.delete() }
+    }
+
+    /** Scrive [local] al posto di [path]: prima con un nome provvisorio, così un invio a metà non rovina l'originale. */
+    suspend fun replaceFile(local: File, path: String) = use { c ->
+        val temp = "$path.mlpart"
+        val ok = FileInputStream(local).use { c.storeFile(temp, it) }
+        if (!ok) throw IOException("Il server non accetta il file")
+        if (!c.rename(temp, path)) {
+            c.deleteFile(path)
+            if (!c.rename(temp, path)) throw IOException("Il file è rimasto sul server come ${temp.substringAfterLast('/')}")
+        }
     }
 
     fun close() {
@@ -373,9 +395,9 @@ object RemoteOps {
     }
 
     /** Scarica file e cartelle dal dispositivo nella cartella [dest] del telefono. */
-    fun download(d: RemoteDevice, login: RemoteLogin, items: List<RemoteItem>, dest: File, done: ((List<File>) -> Unit)? = null) {
+    fun download(d: RemoteDevice, login: RemoteLogin, items: List<RemoteItem>, dest: File, move: Boolean = false, done: ((List<File>) -> Unit)? = null) {
         if (done == null) {
-            runDownload(newPending(d, login, false, false, emptyList(), items, dest.absolutePath), login)
+            runDownload(newPending(d, login, false, move, emptyList(), items, dest.absolutePath), login)
             return
         }
         // Apertura di un file: nessuna ripresa e niente attese infinite
@@ -413,9 +435,12 @@ object RemoteOps {
                 if (p.names == null) { p = p.copy(names = names); Pending.save(p) }
                 val journal = Pending.journal(p.id)
                 tree.forEachIndexed { i, e -> downloadRec(conn, job, p.id, journal, e, File(dest, names[i])) }
+                // Spostamento: si cancella dal server solo dopo che tutto è arrivato per intero
+                val left = if (p.deleteAfter) retry(conn, job) { c -> removeSent(c, tree) } else 0
+                p.names?.forEach { Net.scan(File(dest, it)) }
+                val what = if (p.items.size == 1) "«${p.items[0].name}»" else "${p.items.size} elementi"
+                (if (p.deleteAfter) "Spostamento di $what da ${p.device.name} completato" else "Download di $what da ${p.device.name} completato") + leftNote(left)
             } finally { conn.close() }
-            p.names?.forEach { Net.scan(File(dest, it)) }
-            if (p.items.size == 1) "Scaricato «${p.items[0].name}» da ${p.device.name}" else "Scaricati ${p.items.size} elementi da ${p.device.name}"
         }
 
     private suspend fun downloadRec(conn: Conn, job: JobTracker, id: Long, journal: Set<String>, e: Entry, target: File) {
@@ -571,6 +596,165 @@ object RemoteOps {
         sent += f
         job.fileDone()
     }
+
+    // ---------- Operazioni che passano dal telefono ----------
+
+    /** Ricarica le schermate del server. */
+    fun notifyChanged() { _changed.value++ }
+
+    private fun leftNote(left: Int) = if (left == 0) "" else ". Sul server restano le cartelle, ormai senza i file trasferiti"
+
+    /**
+     * Cancella dal server i file di [tree] già trasferiti, poi le cartelle rimaste vuote.
+     * RMD cancellerebbe anche i file nascosti che il server non elenca (e che non sono stati copiati):
+     * per questo si usa SITE RMEMPTY, che toglie solo cartelle davvero vuote. Restituisce le cartelle rimaste.
+     */
+    private fun removeSent(c: FTPClient, tree: List<Entry>): Int {
+        var left = 0
+        fun walk(e: Entry) {
+            if (e.item.isDir) {
+                e.children.forEach { walk(it) }
+                if (c.sendCommand("SITE", "RMEMPTY ${e.item.path}") != 200) left++
+            } else if (!c.deleteFile(e.item.path) && remoteSize(c, e.item.path) >= 0) {
+                throw IOException("Impossibile eliminare ${e.item.name} dal server")
+            }
+        }
+        tree.forEach { walk(it) }
+        return left
+    }
+
+    private fun cacheDir(name: String) = File(Jobs.app!!.cacheDir, name).apply { mkdirs() }
+
+    /** Operazione con una cartella temporanea nella cache, cancellata alla fine. */
+    private fun work(title: String, block: suspend (JobTracker, File, Long) -> String?) =
+        launch(title, null) { job ->
+            val id = System.currentTimeMillis()
+            val dir = cacheDir("remote_work/$id")
+            try { block(job, dir, id) } finally { dir.deleteRecursively(); Pending.remove(id) }
+        }
+
+    private fun safeName(name: String): String {
+        if (name == "." || name == ".." || '/' in name) throw IOException("Nome non valido: $name")
+        return name
+    }
+
+    /** Scarica [items] in [dir]; restituisce l'albero del server e i file arrivati. */
+    private suspend fun grab(conn: Conn, job: JobTracker, id: Long, dir: File, items: List<RemoteItem>): Pair<List<Entry>, List<File>> {
+        job.file("Calcolo dei file…", 0)
+        val tree = retry(conn, job) { c -> items.map { scan(c, it) } }
+        job.restart(tree.sumOf { bytesOf(it) }, tree.sumOf { filesOf(it) })
+        val files = tree.map { e ->
+            val target = uniqueFile(dir, safeName(e.item.name))
+            downloadRec(conn, job, id, emptySet(), e, target)
+            target
+        }
+        return tree to files
+    }
+
+    private suspend fun put(conn: Conn, job: JobTracker, id: Long, files: List<File>, remoteDir: String, names: List<String>) {
+        var bytes = 0L
+        var count = 0
+        files.forEach { f -> f.walkTopDown().forEach { if (it.isFile) { bytes += it.length(); count++ } } }
+        job.restart(bytes, count)
+        val sent = ArrayList<File>()
+        files.forEachIndexed { i, f -> uploadRec(conn, job, id, emptySet(), f, RemoteFtp.join(remoteDir, names[i]), sent) }
+    }
+
+    private suspend fun remove(conn: Conn, job: JobTracker, items: List<RemoteItem>) {
+        fun del(c: FTPClient, it: RemoteItem) {
+            if (it.isDir) {
+                RemoteFtp.list(c, it.path).forEach { ch -> del(c, ch) }
+                if (!c.removeDirectory(it.path)) throw IOException("Impossibile eliminare ${it.name}")
+            } else if (!c.deleteFile(it.path)) throw IOException("Impossibile eliminare ${it.name}")
+        }
+        if (items.isNotEmpty()) retry(conn, job) { c -> items.forEach { del(c, it) } }
+    }
+
+    /** Scarica nella cache file e cartelle per condividerli o aprirli con un'altra app. */
+    fun fetchFor(d: RemoteDevice, login: RemoteLogin, items: List<RemoteItem>, then: (List<File>) -> Unit) {
+        launch("Preparazione", null) { job ->
+            val id = System.currentTimeMillis()
+            val dir = cacheDir("remote_share").apply { deleteRecursively(); mkdirs() }
+            val conn = Conn(d, login)
+            try {
+                val (_, files) = grab(conn, job, id, dir, items)
+                withContext(Dispatchers.Main) { then(files) }
+            } finally { conn.close(); Pending.remove(id) }
+            null
+        }
+    }
+
+    /**
+     * Copia (o sposta, con [cut]) elementi di un server in una cartella di un server, anche lo stesso,
+     * passando dal telefono. [replace]: elementi della destinazione da togliere prima.
+     */
+    fun transfer(
+        src: RemoteDevice, srcLogin: RemoteLogin, items: List<RemoteItem>,
+        dst: RemoteDevice, dstLogin: RemoteLogin, dstDir: String, names: List<String>, cut: Boolean, replace: List<RemoteItem>,
+    ) = work(if (cut) "Spostamento in corso" else "Copia in corso") { job, dir, id ->
+        val from = Conn(src, srcLogin)
+        val to = Conn(dst, dstLogin)
+        try {
+            val (tree, files) = grab(from, job, id, dir, items)
+            remove(to, job, replace)
+            put(to, job, id, files, dstDir, names)
+            val left = if (cut) retry(from, job) { c -> removeSent(c, tree) } else 0
+            (if (cut) "Spostamento completato" else "Copia completata") + leftNote(left)
+        } finally { from.close(); to.close() }
+    }
+
+    /** Sposta all'interno dello stesso server (basta rinominare). */
+    fun moveOnServer(d: RemoteDevice, login: RemoteLogin, items: List<RemoteItem>, dstDir: String, names: List<String>, replace: List<RemoteItem>) =
+        launch("Spostamento in corso", null) { job ->
+            val conn = Conn(d, login)
+            try {
+                remove(conn, job, replace)
+                items.forEachIndexed { i, it ->
+                    retry(conn, job, wait = false) { c ->
+                        if (!c.rename(it.path, RemoteFtp.join(dstDir, names[i]))) throw IOException("Impossibile spostare ${it.name}")
+                    }
+                }
+                "Spostamento completato"
+            } finally { conn.close() }
+        }
+
+    /** Crea uno ZIP sul server: i file passano dal telefono. */
+    fun zip(
+        d: RemoteDevice, login: RemoteLogin, items: List<RemoteItem>, remoteDir: String, name: String,
+        level: CompressionLevel, password: String?, compatible: Boolean,
+    ) = work("Compressione sul server") { job, dir, id ->
+        val conn = Conn(d, login)
+        try {
+            val (_, files) = grab(conn, job, id, File(dir, "in").apply { mkdirs() }, items)
+            val out = File(dir, safeName(name))
+            job.restart(0, 0)
+            FileOps.zipTo(out, files, job, level, password, compatible)
+            val free = retry(conn, job) { c ->
+                val existing = RemoteFtp.list(c, remoteDir).map { it.name }.toSet()
+                freeName(name) { it in existing }
+            }
+            put(conn, job, id, listOf(out), remoteDir, listOf(free))
+            "Creato «$free» su ${d.name}"
+        } finally { conn.close() }
+    }
+
+    /** Estrae un archivio del server in una nuova cartella accanto: i file passano dal telefono. */
+    fun extractOnServer(d: RemoteDevice, login: RemoteLogin, item: RemoteItem, remoteDir: String) =
+        work("Estrazione sul server") { job, dir, id ->
+            val conn = Conn(d, login)
+            try {
+                val (_, files) = grab(conn, job, id, File(dir, "in").apply { mkdirs() }, listOf(item))
+                val out = File(dir, Archives.baseName(files[0]))
+                job.restart(0, 0)
+                val result = Archives.extractNow(Jobs.app!!, files[0], out, job)
+                val name = retry(conn, job) { c ->
+                    val existing = RemoteFtp.list(c, remoteDir).map { it.name }.toSet()
+                    freeName(out.name) { it in existing }
+                }
+                put(conn, job, id, listOf(out), remoteDir, listOf(name))
+                "$result (sul server: «$name»)"
+            } finally { conn.close() }
+        }
 
     /** Apre un file del dispositivo: lo scarica nella cache e poi lo passa a [open]. */
     fun open(ctx: Context, d: RemoteDevice, login: RemoteLogin, item: RemoteItem, open: (File) -> Unit) {

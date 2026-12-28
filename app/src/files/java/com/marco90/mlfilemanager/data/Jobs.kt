@@ -127,6 +127,15 @@ class JobTracker internal constructor(val id: Int, private val title: String) {
         push(true)
     }
 
+    /** Nuova fase della stessa operazione (es. scarica, poi invia): l'avanzamento riparte da zero. */
+    @Synchronized
+    fun restart(bytes: Long, files: Int) {
+        s = s.copy(total = bytes, totalFiles = files, done = 0, files = 0, preparing = false)
+        sampleBytes = 0
+        sampleTime = System.currentTimeMillis()
+        push(true)
+    }
+
     @Synchronized
     fun file(name: String, size: Long) {
         s = s.copy(current = name, currentDone = 0, currentTotal = size, preparing = false)

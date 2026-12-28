@@ -76,7 +76,7 @@ private val SmallTextSaver = Saver<MutableState<String?>, String>(
 )
 
 @Composable
-fun TextEditorScreen(nav: Nav, path: String) {
+fun TextEditorScreen(nav: Nav, path: String, upload: (suspend (File) -> Unit)? = null) {
     val ctx = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val file = File(path)
@@ -93,7 +93,7 @@ fun TextEditorScreen(nav: Nav, path: String) {
     var failed by remember { mutableStateOf(false) }
     var copyPath by rememberSaveable(path) { mutableStateOf<String?>(null) }
     // File arrivati da un'altra app o da dentro un archivio: sono copie temporanee, si salva in Download
-    val temporary = remember(path) { path.startsWith(ctx.cacheDir.path) }
+    val temporary = remember(path) { upload == null && path.startsWith(ctx.cacheDir.path) }
 
     LaunchedEffect(path) {
         if (file.length() > MAX_SIZE) { tooBig = true; return@LaunchedEffect }
@@ -120,6 +120,7 @@ fun TextEditorScreen(nav: Nav, path: String) {
         val t = text ?: return
         scope.launch {
             var target = file
+            var error: String? = null
             val ok = withContext(Dispatchers.IO) {
                 try {
                     val previous = copyPath
@@ -138,18 +139,20 @@ fun TextEditorScreen(nav: Nav, path: String) {
                         part.writeBytes(data)
                         if (!part.renameTo(target)) target.writeBytes(data)
                     } finally { part.delete() }
+                    // File di un server: la copia salvata si rimanda al suo posto
+                    upload?.invoke(target)
                     true
-                } catch (_: Exception) { false }
+                } catch (e: Exception) { if (upload != null) error = e.message; false }
             }
             if (ok) {
                 if (temporary) copyPath = target.path
                 original = t
                 FileOps.notifyChanged()
                 android.media.MediaScannerConnection.scanFile(ctx, arrayOf(target.path), null, null)
-                Toast.makeText(ctx, if (temporary) "Copia salvata in Download/${target.name}" else "Salvato", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, if (temporary) "Copia salvata in Download/${target.name}" else if (upload != null) "Salvato sul server" else "Salvato", Toast.LENGTH_SHORT).show()
                 then()
             }
-            else Toast.makeText(ctx, "Impossibile salvare (file di sola lettura?)", Toast.LENGTH_LONG).show()
+            else Toast.makeText(ctx, error?.let { "Non salvato sul server: $it" } ?: "Impossibile salvare (file di sola lettura?)", Toast.LENGTH_LONG).show()
         }
     }
 

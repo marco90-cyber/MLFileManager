@@ -281,6 +281,13 @@ class FtpServer(
                         else reply("550 Folder not found")
                         return true
                     }
+                    // SITE RMEMPTY <cartella>: toglie solo una cartella vuota (spostamenti senza perdere file nascosti)
+                    if (arg.startsWith("RMEMPTY ", ignoreCase = true)) {
+                        val dir = resolve(arg.substringAfter(' '))
+                        if (!readOnly && dir != null && dir.isDirectory && !fs.isRoot(dir) && dir.delete()) { Net.scan(dir); reply("200 Removed") }
+                        else reply("550 Folder not empty")
+                        return true
+                    }
                     val ip = if (arg.equals("TAILSCALE", ignoreCase = true)) Tailscale.address() else null
                     // SITE SPACE <cartella>: spazio totale e libero di quella memoria (lo usa MLFoto)
                     val space = if (arg.startsWith("SPACE", ignoreCase = true)) {

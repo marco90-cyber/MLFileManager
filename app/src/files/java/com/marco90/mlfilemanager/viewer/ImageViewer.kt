@@ -109,9 +109,9 @@ fun ImageViewerScreen(nav: Nav, paths: List<String>, start: Int) {
                 Modifier.fillMaxWidth().background(Color.Black.copy(alpha = .45f)).navigationBarsPadding().padding(vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                Action(Icons.Outlined.Share, "Condividi") { shareFiles(ctx, listOf(current)) }
-                Action(Icons.Outlined.OpenInNew, "Apri con") { openExternal(ctx, current) }
-                Action(Icons.Outlined.Wallpaper, "Sfondo") {
+                PhotoAction(Icons.Outlined.Share, "Condividi") { shareFiles(ctx, listOf(current)) }
+                PhotoAction(Icons.Outlined.OpenInNew, "Apri con") { openExternal(ctx, current) }
+                PhotoAction(Icons.Outlined.Wallpaper, "Sfondo") {
                     scope.launch {
                         val ok = withContext(Dispatchers.IO) {
                             // Lo stream lascia ad Android il ridimensionamento: niente foto intera in memoria
@@ -123,7 +123,7 @@ fun ImageViewerScreen(nav: Nav, paths: List<String>, start: Int) {
                         Toast.makeText(ctx, if (ok) "Sfondo impostato" else "Impossibile impostare lo sfondo", Toast.LENGTH_SHORT).show()
                     }
                 }
-                Action(Icons.Outlined.Delete, "Elimina") { askDelete = true }
+                PhotoAction(Icons.Outlined.Delete, "Elimina") { askDelete = true }
             }
         }
     }
@@ -138,7 +138,7 @@ fun ImageViewerScreen(nav: Nav, paths: List<String>, start: Int) {
 }
 
 @Composable
-private fun Action(icon: ImageVector, label: String, onClick: () -> Unit) {
+internal fun PhotoAction(icon: ImageVector, label: String, onClick: () -> Unit) {
     Column(
         Modifier.clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -151,7 +151,7 @@ private fun Action(icon: ImageVector, label: String, onClick: () -> Unit) {
 
 /** Foto con zoom a due dita, doppio tocco e spostamento. */
 @Composable
-private fun ZoomImage(file: File, onTap: () -> Unit) {
+internal fun ZoomImage(file: File, onTap: () -> Unit) {
     val ctx = LocalContext.current
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
