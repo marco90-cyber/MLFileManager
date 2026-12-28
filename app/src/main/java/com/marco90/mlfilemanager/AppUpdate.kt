@@ -280,7 +280,7 @@ object AppUpdate {
             val assets = o.optJSONArray("assets")
             if (assets != null) for (i in 0 until assets.length()) {
                 val a = assets.getJSONObject(i)
-                if (a.optString("name").endsWith(".apk", ignoreCase = true)) {
+                if (a.optString("name") == BuildConfig.APK_NAME) {
                     url = a.optString("browser_download_url")
                     size = a.optLong("size")
                     break

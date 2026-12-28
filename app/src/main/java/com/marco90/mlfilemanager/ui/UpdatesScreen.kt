@@ -89,7 +89,7 @@ fun updateSummary(): String {
 }
 
 @Composable
-fun UpdatesScreen(nav: Nav) {
+fun UpdatesScreen(onBack: () -> Unit, onLog: () -> Unit) {
     val ctx = LocalContext.current
     val s = AppSettings.get(ctx)
     rememberUpdateTick()
@@ -98,7 +98,7 @@ fun UpdatesScreen(nav: Nav) {
     val installed = remember { AppUpdate.installedName(ctx) }
     val busy = state is AppUpdate.State.Checking || state is AppUpdate.State.Downloading
 
-    MLSettingsScaffold(title = "Aggiornamenti", onBack = { nav.pop() }) {
+    MLSettingsScaffold(title = "Aggiornamenti", onBack = onBack) {
         MLGroup(null) {
             MLNavRow("Cerca aggiornamenti", statusText(state), icon = Icons.Outlined.Refresh, trailing = null) {
                 if (!busy) AppUpdate.check(ctx)
@@ -137,7 +137,7 @@ fun UpdatesScreen(nav: Nav) {
         }
 
         MLGroup("Debug") {
-            MLNavRow("Log", "${AppLog.snapshot().size} righe", icon = Icons.Outlined.Terminal) { nav.push(Screen.Log) }
+            MLNavRow("Log", "${AppLog.snapshot().size} righe", icon = Icons.Outlined.Terminal) { onLog() }
         }
     }
 }
@@ -156,7 +156,7 @@ private fun shareLog(ctx: android.content.Context) {
 }
 
 @Composable
-fun LogScreen(nav: Nav) {
+fun LogScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
     val s = AppSettings.get(ctx)
     val cs = MaterialTheme.colorScheme
@@ -168,7 +168,7 @@ fun LogScreen(nav: Nav) {
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { nav.pop() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") }
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") }
             Text("Log (${lines.size})", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             IconButton(onClick = {
                 s.verboseLog = !s.verboseLog

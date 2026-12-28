@@ -21,6 +21,21 @@ android {
         versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
     }
 
+    // Due app dallo stesso codice: il file manager (per tutti) e il server per MLFoto (un solo dispositivo).
+    // Stesso applicationId: ognuna si installa sopra la vecchia MLFileManager senza perdere le impostazioni.
+    flavorDimensions += "app"
+    productFlavors {
+        create("files") {
+            dimension = "app"
+            buildConfigField("String", "APK_NAME", "\"MLFileManager.apk\"")
+        }
+        create("server") {
+            dimension = "app"
+            buildConfigField("String", "APK_NAME", "\"MLFotoServer.apk\"")
+            ndk { abiFilters += "arm64-v8a" }
+        }
+    }
+
     signingConfigs {
         if (hasReleaseKey) {
             create("release") {
@@ -54,6 +69,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     lint {
         abortOnError = false
@@ -79,26 +95,17 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
-    // Anteprime di foto e video
-    implementation("io.coil-kt:coil-compose:2.7.0")
-    implementation("io.coil-kt:coil-video:2.7.0")
+    // File manager: anteprime, lettore video e audio, client FTP
+    "filesImplementation"("io.coil-kt:coil-compose:2.7.0")
+    "filesImplementation"("io.coil-kt:coil-video:2.7.0")
+    "filesImplementation"("androidx.media3:media3-exoplayer:1.4.1")
+    "filesImplementation"("androidx.media3:media3-ui:1.4.1")
+    "filesImplementation"("commons-net:commons-net:3.11.1")
 
-    // Lettore video e audio integrato
-    implementation("androidx.media3:media3-exoplayer:1.4.1")
-    implementation("androidx.media3:media3-ui:1.4.1")
-
-    // Accesso da browser (server HTTP)
-    implementation("org.nanohttpd:nanohttpd:2.3.1")
-    // Cose e testo nelle foto ricevute, riconosciuti su questo dispositivo
-    implementation("com.google.mlkit:text-recognition:16.0.1")
-    implementation("com.google.mlkit:image-labeling:17.0.9")
-
-    // Client FTP per aprire gli altri dispositivi in rete
-    implementation("commons-net:commons-net:3.11.1")
-
-    // Archivi: ZIP (anche con password) e, in sola lettura, RAR, 7z, TAR
-    implementation("net.lingala.zip4j:zip4j:2.11.5")
-    implementation("com.github.omicronapps:7-Zip-JBinding-4Android:Release-16.02-2.03")
+    // Server MLFoto: accesso da browser e riconoscimento di cose e testo nelle foto
+    "serverImplementation"("org.nanohttpd:nanohttpd:2.3.1")
+    "serverImplementation"("com.google.mlkit:text-recognition:16.0.1")
+    "serverImplementation"("com.google.mlkit:image-labeling:17.0.9")
 
     // Serve solo per il tema XML Material3 della finestra
     implementation("com.google.android.material:material:1.12.0")

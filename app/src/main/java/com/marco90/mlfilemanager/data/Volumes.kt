@@ -14,13 +14,16 @@ data class Volume(val name: String, val dir: File, val primary: Boolean) {
 object Volumes {
     private var app: Context? = null
 
+    /** Chiamata quando una memoria viene collegata o tolta. */
+    var onChange: () -> Unit = {}
+
     fun init(ctx: Context) {
         val c = ctx.applicationContext
         app = c
         c.getSystemService(StorageManager::class.java).registerStorageVolumeCallback(c.mainExecutor, object : StorageManager.StorageVolumeCallback() {
             override fun onStateChanged(volume: StorageVolume) {
                 AppLog.i("File", "Memoria ${volume.getDescription(c)}: ${volume.state}")
-                FileOps.notifyChanged()
+                onChange()
             }
         })
     }
