@@ -91,6 +91,7 @@ fun TextEditorScreen(nav: Nav, path: String) {
     var crlf by remember { mutableStateOf(false) }
     var bom by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    var copyPath by rememberSaveable(path) { mutableStateOf<String?>(null) }
     // File arrivati da un'altra app o da dentro un archivio: sono copie temporanee, si salva in Download
     val temporary = remember(path) { path.startsWith(ctx.cacheDir.path) }
 
@@ -121,7 +122,9 @@ fun TextEditorScreen(nav: Nav, path: String) {
             var target = file
             val ok = withContext(Dispatchers.IO) {
                 try {
-                    if (temporary) {
+                    val previous = copyPath
+                    if (temporary && previous != null) target = File(previous)
+                    else if (temporary) {
                         val dir = File(ROOT, android.os.Environment.DIRECTORY_DOWNLOADS).apply { mkdirs() }
                         target = uniqueFile(dir, file.name)
                     }
@@ -139,6 +142,7 @@ fun TextEditorScreen(nav: Nav, path: String) {
                 } catch (_: Exception) { false }
             }
             if (ok) {
+                if (temporary) copyPath = target.path
                 original = t
                 FileOps.notifyChanged()
                 android.media.MediaScannerConnection.scanFile(ctx, arrayOf(target.path), null, null)

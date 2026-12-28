@@ -166,6 +166,10 @@ fun BrowserScreen(nav: Nav, source: Source) {
         else -> null
     }
 
+    val recentDefault = source is Source.Category && source.cat == Cat.RECENT && s.sortBy == "name"
+    val sortBy = if (recentDefault) "date" else s.sortBy
+    val sortDesc = if (recentDefault) true else s.sortDesc
+
     val items by produceState<List<FileItem>?>(null, source, changed, s.sortBy, s.sortDesc, s.showHidden, s.foldersFirst, query, searching, typeFilter, sizeFilter, dateFilter) {
         val q = query.trim()
         // Ricerca: aspetta che si smetta di scrivere, così non parte una scansione a ogni lettera
@@ -186,7 +190,7 @@ fun BrowserScreen(nav: Nav, source: Source) {
                 source is Source.Category -> {
                     val l = Media.list(ctx, source.cat, s.showHidden)
                     val f = if (q.isNotEmpty()) l.filter { it.name.contains(q, true) } else l
-                    sortItems(f, if (s.sortBy == "name" && source.cat == Cat.RECENT) "date" else s.sortBy, if (source.cat == Cat.RECENT && s.sortBy == "name") true else s.sortDesc, false)
+                    sortItems(f, sortBy, sortDesc, false)
                 }
                 else -> emptyList()
             }
@@ -197,7 +201,7 @@ fun BrowserScreen(nav: Nav, source: Source) {
     val selecting = selected.isNotEmpty()
 
     BackHandler(enabled = selecting) { selected.clear() }
-    BackHandler(enabled = !selecting && searching && source !is Source.Search) { searching = false; query = "" }
+    BackHandler(enabled = !selecting && searching && source !is Source.Search) { searching = false; query = ""; typeFilter = 0; sizeFilter = 0; dateFilter = 0 }
 
     val title = when (source) {
         is Source.Folder -> displayName(source.dir)
@@ -232,7 +236,7 @@ fun BrowserScreen(nav: Nav, source: Source) {
                         }
                     }
                     searching -> {
-                        IconButton(onClick = { if (source is Source.Search) nav.pop() else { searching = false; query = "" } }) {
+                        IconButton(onClick = { if (source is Source.Search) nav.pop() else { searching = false; query = ""; typeFilter = 0; sizeFilter = 0; dateFilter = 0 } }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro")
                         }
                         val focus = remember { FocusRequester() }
@@ -294,8 +298,8 @@ fun BrowserScreen(nav: Nav, source: Source) {
                 TextButton(onClick = { dialog = Dlg.Sort }) {
                     Icon(Icons.AutoMirrored.Outlined.Sort, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))
-                    val label = when (s.sortBy) { "date" -> "Data"; "size" -> "Dimensione"; "type" -> "Tipo"; else -> "Nome" }
-                    Text("Ordina: $label ${if (s.sortDesc) "↓" else "↑"}")
+                    val label = when (sortBy) { "date" -> "Data"; "size" -> "Dimensione"; "type" -> "Tipo"; else -> "Nome" }
+                    Text("Ordina: $label ${if (sortDesc) "↓" else "↑"}")
                 }
             }
 

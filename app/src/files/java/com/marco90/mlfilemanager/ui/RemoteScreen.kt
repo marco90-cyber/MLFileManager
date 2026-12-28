@@ -86,6 +86,7 @@ import com.marco90.mlfilemanager.data.formatDate
 import com.marco90.mlfilemanager.data.formatSize
 import com.marco90.mlfilemanager.data.invalidName
 import com.marco90.mlfilemanager.data.kindOf
+import com.marco90.mlfilemanager.data.extOf
 import com.marco90.mlfilemanager.net.DeviceStore
 import com.marco90.mlfilemanager.net.Discovery
 import com.marco90.mlfilemanager.net.RemoteClip
@@ -396,6 +397,7 @@ fun RemoteScreen(nav: Nav, device: RemoteDevice) {
     var newFolder by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf<RemoteItem?>(null) }
     var confirmDelete by remember { mutableStateOf<List<RemoteItem>?>(null) }
+    var sorting by remember { mutableStateOf(false) }
     val changed by RemoteOps.changed.collectAsStateWithLifecycle()
     val clip = FileOps.clipboard
     val selecting = selected.isNotEmpty()
@@ -410,6 +412,17 @@ fun RemoteScreen(nav: Nav, device: RemoteDevice) {
         if (selecting) selected.clear() else path = RemoteFtp.parent(path)
     }
     val selItems = items.filter { it.path in selectedSet }
+    val sorted = remember(items, s.sortBy, s.sortDesc, s.foldersFirst) {
+        var cmp: Comparator<RemoteItem> = when (s.sortBy) {
+            "date" -> compareBy { it.modified }
+            "size" -> compareBy { it.size }
+            "type" -> compareBy<RemoteItem> { extOf(it.name) }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+            else -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+        }
+        if (s.sortDesc) cmp = cmp.reversed()
+        if (s.foldersFirst) cmp = compareBy<RemoteItem> { !it.isDir }.then(cmp)
+        items.sortedWith(cmp)
+    }
 
     fun act(block: suspend () -> Unit) {
         scope.launch {
@@ -473,7 +486,13 @@ fun RemoteScreen(nav: Nav, device: RemoteDevice) {
                     )
                 }
             }
-            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { sorting = true }) {
+                    val label = when (s.sortBy) { "date" -> "Data"; "size" -> "Dimensione"; "type" -> "Tipo"; else -> "Nome" }
+                    Text("Ordina: $label ${if (s.sortDesc) "↓" else "↑"}")
+                }
+            }
+            if (sorting) SortDialog(s) { sorting = false }
 
             // ---------- Elenco ----------
             when {
@@ -491,10 +510,10 @@ fun RemoteScreen(nav: Nav, device: RemoteDevice) {
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    itemsIndexed(items, key = { _, it -> it.path }) { i, it ->
+                    itemsIndexed(sorted, key = { _, it -> it.path }) { i, it ->
                         val sel = it.path in selectedSet
                         Row(
-                            Modifier.fillMaxWidth().clip(groupShape(i, items.size))
+                            Modifier.fillMaxWidth().clip(groupShape(i, sorted.size))
                                 .background(if (sel) cs.primaryContainer else cs.surfaceContainer)
                                 .combinedClickable(
                                     onClick = {

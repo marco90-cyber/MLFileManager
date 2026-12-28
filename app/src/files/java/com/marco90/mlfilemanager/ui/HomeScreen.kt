@@ -195,7 +195,6 @@ fun HomeScreen(nav: Nav) {
                             }
                         }
                     }
-                    repeat(2 - rowCats.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
