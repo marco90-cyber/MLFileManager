@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.PieChart
 import androidx.compose.material.icons.outlined.Refresh
@@ -47,7 +48,9 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.automirrored.outlined.Sort
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
@@ -84,6 +87,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.marco90.mlfilemanager.data.Archives
 import com.marco90.mlfilemanager.data.invalidName
 import com.marco90.mlfilemanager.data.AppSettings
 import com.marco90.mlfilemanager.data.Cat
@@ -100,6 +104,7 @@ import com.marco90.mlfilemanager.data.extOf
 import com.marco90.mlfilemanager.data.formatDate
 import com.marco90.mlfilemanager.data.formatSize
 import com.marco90.mlfilemanager.data.itemsLabel
+import com.marco90.mlfilemanager.data.kindOf
 import com.marco90.mlfilemanager.data.listFolder
 import com.marco90.mlfilemanager.data.OnConflict
 import com.marco90.mlfilemanager.data.openExternal
@@ -119,10 +124,14 @@ sealed interface Source {
 
 private sealed interface Dlg {
     data object NewFolder : Dlg
+    data object NewFile : Dlg
     data class Rename(val item: FileItem) : Dlg
     data class Delete(val items: List<FileItem>) : Dlg
     data class Props(val items: List<FileItem>) : Dlg
     data class Conflict(val dest: File, val names: List<String>) : Dlg
+    data class Zip(val items: List<FileItem>) : Dlg
+    data class Archive(val item: FileItem) : Dlg
+    data class ExtractTo(val item: FileItem) : Dlg
     data object Sort : Dlg
 }
 
@@ -137,6 +146,10 @@ fun BrowserScreen(nav: Nav, source: Source) {
 
     var searching by rememberSaveable { mutableStateOf(source is Source.Search) }
     var query by rememberSaveable { mutableStateOf("") }
+    var typeFilter by rememberSaveable { mutableIntStateOf(0) }
+    var sizeFilter by rememberSaveable { mutableIntStateOf(0) }
+    var dateFilter by rememberSaveable { mutableIntStateOf(0) }
+    val filtering = typeFilter + sizeFilter + dateFilter > 0
     val selected = remember { mutableStateListOf<String>() }
     // Copia in un HashSet per controlli "è selezionato?" istantanei anche con migliaia di file
     val selectedSet by remember { derivedStateOf { selected.toHashSet() } }
@@ -153,16 +166,17 @@ fun BrowserScreen(nav: Nav, source: Source) {
         else -> null
     }
 
-    val items by produceState<List<FileItem>?>(null, source, changed, s.sortBy, s.sortDesc, s.showHidden, s.foldersFirst, query, searching) {
+    val items by produceState<List<FileItem>?>(null, source, changed, s.sortBy, s.sortDesc, s.showHidden, s.foldersFirst, query, searching, typeFilter, sizeFilter, dateFilter) {
         val q = query.trim()
         // Ricerca: aspetta che si smetta di scrivere, così non parte una scansione a ogni lettera
         if (searching && q.isNotEmpty()) delay(300)
         value = withContext(Dispatchers.IO) {
             when {
-                searching && q.isNotEmpty() && dir != null -> {
+                searching && (q.isNotEmpty() || filtering) && dir != null -> {
+                    val match = searchFilter(typeFilter, sizeFilter, dateFilter)
                     val out = dir.walkTopDown()
                         .onEnter { d -> ensureActive(); d == dir || s.showHidden || !d.name.startsWith(".") }
-                        .filter { f -> f != dir && f.name.contains(q, ignoreCase = true) && (s.showHidden || !f.name.startsWith(".")) }
+                        .filter { f -> f != dir && f.name.contains(q, ignoreCase = true) && (s.showHidden || !f.name.startsWith(".")) && match(f) }
                         .take(1000) // si ferma al millesimo risultato invece di scorrere tutta la memoria
                         .map { FileItem(it) }
                         .toList()
@@ -211,6 +225,7 @@ fun BrowserScreen(nav: Nav, source: Source) {
                                 ) { menu = false; FileOps.share(ctx, selItems.map { it.file }); selected.clear() }
                                 if (selItems.size == 1) {
                                     if (!selItems[0].isDir) MenuItem("Apri con", Icons.Outlined.OpenInNew) { menu = false; openExternal(ctx, selItems[0].file); selected.clear() }
+                                    if (selItems[0].kind == Kind.ARCHIVE) MenuItem("Estrai", Icons.Outlined.Unarchive) { menu = false; dialog = Dlg.Archive(selItems[0]) }
                                 }
                                 MenuItem("Proprietà", Icons.Outlined.Info) { menu = false; dialog = Dlg.Props(selItems) }
                             }
@@ -245,12 +260,12 @@ fun BrowserScreen(nav: Nav, source: Source) {
                             }
                         }
                         IconButton(onClick = { searching = true }) { Icon(Icons.Outlined.Search, "Cerca") }
-                        IconButton(onClick = { dialog = Dlg.Sort }) { Icon(Icons.Outlined.Tune, "Ordina") }
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Altre opzioni") }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 if (source is Source.Folder && source.dir.canWrite()) {
                                     MenuItem("Nuova cartella", Icons.Outlined.CreateNewFolder) { menu = false; dialog = Dlg.NewFolder }
+                                    MenuItem("Nuovo file", Icons.Outlined.NoteAdd) { menu = false; dialog = Dlg.NewFile }
                                 }
                                 MenuItem("Analizza", Icons.Outlined.PieChart) { menu = false; nav.push(Screen.Analysis) }
                                 MenuItem("Ricarica", Icons.Outlined.Refresh) { menu = false; FileOps.notifyChanged() }
@@ -266,13 +281,31 @@ fun BrowserScreen(nav: Nav, source: Source) {
             // ---------- Percorso ----------
             if (source is Source.Folder && !searching) Breadcrumb(nav, source.dir)
 
+            // ---------- Filtri di ricerca / ordinamento ----------
+            if (searching && dir != null) Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterMenu("Tipo", SEARCH_TYPES.map { it.first }, typeFilter) { typeFilter = it }
+                FilterMenu("Dimensione", SEARCH_SIZES.map { it.first }, sizeFilter) { sizeFilter = it }
+                FilterMenu("Data", SEARCH_DATES.map { it.first }, dateFilter) { dateFilter = it }
+            }
+            if (!selecting) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { dialog = Dlg.Sort }) {
+                    Icon(Icons.AutoMirrored.Outlined.Sort, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    val label = when (s.sortBy) { "date" -> "Data"; "size" -> "Dimensione"; "type" -> "Tipo"; else -> "Nome" }
+                    Text("Ordina: $label ${if (s.sortDesc) "↓" else "↑"}")
+                }
+            }
+
             // ---------- Lista ----------
             when {
                 items == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 list.isEmpty() -> Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                     Text(
                         when {
-                            searching && query.isBlank() -> "Scrivi per cercare"
+                            searching && query.isBlank() && !filtering -> "Scrivi o scegli un filtro"
                             searching -> "Nessun risultato"
                             source is Source.Folder && source.dir.listFiles() == null -> "Cartella non leggibile"
                             else -> "Cartella vuota"
@@ -333,6 +366,7 @@ fun BrowserScreen(nav: Nav, source: Source) {
                         BarItem("Copia", Icons.Outlined.ContentCopy) { FileOps.clipboard = Clipboard(selItems.map { it.file }, cut = false); selected.clear() },
                         BarItem("Taglia", Icons.Outlined.ContentCut) { FileOps.clipboard = Clipboard(selItems.map { it.file }, cut = true); selected.clear() },
                         BarItem("Rinomina", Icons.Outlined.DriveFileRenameOutline, enabled = selItems.size == 1) { if (selItems.size == 1) dialog = Dlg.Rename(selItems[0]) },
+                        BarItem("Comprimi", Icons.Outlined.FolderZip) { dialog = Dlg.Zip(selItems) },
                         BarItem("Elimina", Icons.Outlined.Delete) {
                             if (s.confirmDelete) dialog = Dlg.Delete(selItems)
                             else { FileOps.delete(ctx, selItems.map { it.file }, s.useTrash); selected.clear() }
@@ -355,6 +389,7 @@ fun BrowserScreen(nav: Nav, source: Source) {
                 FloatingActionButton(onClick = { fabMenu = true }, containerColor = cs.primaryContainer) { Icon(Icons.Outlined.Add, "Nuovo") }
                 DropdownMenu(expanded = fabMenu, onDismissRequest = { fabMenu = false }) {
                     MenuItem("Cartella", Icons.Outlined.CreateNewFolder) { fabMenu = false; dialog = Dlg.NewFolder }
+                    MenuItem("File", Icons.Outlined.NoteAdd) { fabMenu = false; dialog = Dlg.NewFile }
                 }
             }
         }
@@ -365,6 +400,14 @@ fun BrowserScreen(nav: Nav, source: Source) {
         null -> {}
         Dlg.NewFolder -> NameDialog("Nuova cartella", "", "Crea", onDismiss = { dialog = null }) { n ->
             FileOps.newFolder(dir ?: ROOT, n).also { if (it == null) dialog = null }
+        }
+        Dlg.NewFile -> NameDialog("Nuovo file", "nuovo.txt", "Crea", onDismiss = { dialog = null }) { n ->
+            FileOps.newFile(dir ?: ROOT, n).also {
+                if (it == null) {
+                    dialog = null
+                    if (kindOf(n) == Kind.TEXT) nav.push(Screen.Text(File(dir ?: ROOT, n).path))
+                }
+            }
         }
         is Dlg.Rename -> NameDialog("Rinomina", d.item.name, "Rinomina", onDismiss = { dialog = null }) { n ->
             FileOps.rename(d.item.file, n).also { if (it == null) { dialog = null; selected.clear() } }
@@ -390,7 +433,56 @@ fun BrowserScreen(nav: Nav, source: Source) {
             },
             dismissButton = { TextButton(onClick = { dialog = null }) { Text("Annulla") } },
         )
+        is Dlg.Zip -> {
+            val base = if (d.items.size == 1) d.items[0].name.substringBeforeLast('.', d.items[0].name) else (dir?.name ?: "archivio")
+            ZipDialog("$base.zip", onDismiss = { dialog = null }) { n, level, password, compatible ->
+                val target = File(dir ?: d.items[0].file.parentFile ?: ROOT, if (n.endsWith(".zip", true)) n else "$n.zip")
+                invalidName(target.name) ?: if (target.exists()) "Esiste già un file con questo nome" else {
+                    FileOps.zip(ctx, d.items.map { it.file }, target, level, password, compatible); dialog = null; selected.clear(); null
+                }
+            }
+        }
+        is Dlg.Archive -> ArchiveDialog(d.item,
+            onDismiss = { dialog = null },
+            onHere = { Archives.extract(ctx, d.item.file, d.item.file.parentFile ?: ROOT); dialog = null; selected.clear() },
+            onFolder = {
+                val parent = d.item.file.parentFile ?: ROOT
+                Archives.extract(ctx, d.item.file, uniqueFile(parent, Archives.baseName(d.item.file))); dialog = null; selected.clear()
+            },
+            onChoose = { dialog = Dlg.ExtractTo(d.item) },
+            onOpenWith = { openExternal(ctx, d.item.file); dialog = null })
+        is Dlg.ExtractTo -> FolderPicker(onDismiss = { dialog = null }) { Archives.extract(ctx, d.item.file, it); dialog = null; selected.clear() }
         Dlg.Sort -> SortDialog(s) { dialog = null }
+    }
+}
+
+private val SEARCH_TYPES = listOf(
+    "Tutti" to null, "Cartelle" to Kind.FOLDER, "Immagini" to Kind.IMAGE, "Video" to Kind.VIDEO, "Audio" to Kind.AUDIO,
+    "Documenti" to Kind.DOCUMENT, "Testo" to Kind.TEXT, "Archivi" to Kind.ARCHIVE, "APK" to Kind.APK
+)
+private val SEARCH_SIZES = listOf("Qualsiasi" to 0L, "Oltre 1 MB" to 1_000_000L, "Oltre 10 MB" to 10_000_000L, "Oltre 100 MB" to 100_000_000L, "Oltre 1 GB" to 1_000_000_000L)
+/** Giorni indietro (0 = da sempre). */
+private val SEARCH_DATES = listOf("Sempre" to 0, "Ultime 24 ore" to 1, "Ultimi 7 giorni" to 7, "Ultimi 30 giorni" to 30, "Ultimo anno" to 365)
+
+private fun searchFilter(type: Int, size: Int, date: Int): (File) -> Boolean {
+    val kind = SEARCH_TYPES[type].second
+    val min = SEARCH_SIZES[size].second
+    val since = SEARCH_DATES[date].second.let { if (it == 0) 0L else System.currentTimeMillis() - it * 86_400_000L }
+    return { f ->
+        (kind == null || (if (f.isDirectory) kind == Kind.FOLDER else kindOf(f.name) == kind)) &&
+            (min == 0L || (f.isFile && f.length() > min)) &&
+            (since == 0L || f.lastModified() >= since)
+    }
+}
+
+@Composable
+private fun FilterMenu(title: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        FilterChip(selected = selected > 0, onClick = { open = true }, label = { Text(if (selected > 0) options[selected] else title) })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEachIndexed { i, o -> DropdownMenuItem(text = { Text(o) }, onClick = { open = false; onSelect(i) }) }
+        }
     }
 }
 

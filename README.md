@@ -6,7 +6,11 @@ Gestore di file per Android delle **MLapps**, ispirato a File Manager+, in stile
 
 - Home con spazio usato, memorie (anche micro SD e USB), categorie e server salvati
 - Sfoglia, cerca, copia, sposta, rinomina, elimina (con cestino), condividi
-- Visualizzatore foto, lettore video e musica
+- Visualizzatore foto, lettore video e musica, lettore PDF
+- Editor di testo (e nuovo file di testo)
+- Archivi: sfoglia come cartelle, comprimi in ZIP (anche con password), aggiungi/togli file; RAR, 7z e TAR in lettura
+- Gestore app: elenco, spazio usato, salva/condividi l'APK, disinstalla
+- Ricerca con filtri per tipo, dimensione e data
 - **Accesso da rete**: server FTP e dal browser, per passare file al PC
 - Analisi archiviazione: categorie, file grandi, download duplicati
 - Dispositivi: ricerca in rete e collegamento FTP agli altri, anche fuori casa con Tailscale

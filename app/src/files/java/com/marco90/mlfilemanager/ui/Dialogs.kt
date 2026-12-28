@@ -39,6 +39,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.marco.mltheme.MLSwitch
+import net.lingala.zip4j.model.enums.CompressionLevel
 import com.marco90.mlfilemanager.data.AppSettings
 import com.marco90.mlfilemanager.data.FileItem
 import com.marco90.mlfilemanager.data.Media
@@ -173,6 +174,24 @@ private fun Prop(label: String, value: String, mono: Boolean = false) {
 }
 
 @Composable
+fun ArchiveDialog(item: FileItem, onDismiss: () -> Unit, onHere: () -> Unit, onFolder: () -> Unit, onChoose: () -> Unit, onOpenWith: () -> Unit) {
+    val folder = com.marco90.mlfilemanager.data.Archives.baseName(item.file)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(item.name) },
+        text = {
+            Column {
+                ChoiceLine("Estrai qui", "Nella stessa cartella dell'archivio", onHere)
+                ChoiceLine("Estrai in «$folder»", "In una nuova cartella", onFolder)
+                ChoiceLine("Scegli la cartella…", "Anche su micro SD o USB", onChoose)
+                ChoiceLine("Apri con…", "Con un'altra app", onOpenWith)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Annulla") } }
+    )
+}
+
+@Composable
 fun ChoiceLine(title: String, sub: String, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp)) {
         Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
@@ -210,5 +229,46 @@ fun SortDialog(s: AppSettings, onDismiss: () -> Unit) {
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Fatto") } }
+    )
+}
+
+/** Nome, compressione e password di un nuovo ZIP. [onConfirm] restituisce un errore o null. */
+@Composable
+fun ZipDialog(initial: String, onDismiss: () -> Unit, onConfirm: (String, CompressionLevel, String?, Boolean) -> String?) {
+    var name by remember { mutableStateOf(initial) }
+    var password by remember { mutableStateOf("") }
+    var compatible by remember { mutableStateOf(false) }
+    var level by remember { mutableStateOf(CompressionLevel.NORMAL) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val levels = listOf(
+        CompressionLevel.NO_COMPRESSION to "Nessuna", CompressionLevel.FAST to "Veloce",
+        CompressionLevel.NORMAL to "Normale", CompressionLevel.ULTRA to "Massima"
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Comprimi in ZIP") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(name, { name = it; error = null }, singleLine = true, label = { Text("Nome") }, isError = error != null)
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Text("Compressione", style = MaterialTheme.typography.labelLarge)
+                levels.forEach { (l, label) ->
+                    Row(Modifier.fillMaxWidth().clickable { level = l }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = level == l, onClick = { level = l })
+                        Text(label)
+                    }
+                }
+                OutlinedTextField(
+                    password, { password = it }, singleLine = true, label = { Text("Password (facoltativa)") },
+                    visualTransformation = PasswordVisualTransformation()
+                )
+                if (password.isNotEmpty()) Row(Modifier.fillMaxWidth().clickable { compatible = !compatible }, verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = compatible, onCheckedChange = { compatible = it })
+                    Text("Apribile anche da Windows (protezione più debole)")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { error = onConfirm(name.trim(), level, password.ifEmpty { null }, compatible) }) { Text("Comprimi") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } }
     )
 }

@@ -27,6 +27,18 @@ data class StorageInfo(val total: Long, val free: Long) {
     val percent: Int get() = if (total > 0) ((used * 100) / total).toInt() else 0
 }
 
+data class AppEntry(
+    val label: String,
+    val pkg: String,
+    val version: String,
+    val size: Long,
+    val cache: Long,
+    val apk: File,
+    val splitApks: List<File>,
+    val updated: Long,
+    val system: Boolean,
+) { val splits get() = splitApks.size }
+
 object Media {
     private val filesUri: Uri get() = MediaStore.Files.getContentUri("external")
 
@@ -113,6 +125,70 @@ object Media {
     }
 
     // ---------- App ----------
+
+    fun hasUsageAccess(ctx: Context): Boolean {
+        val ops = ctx.getSystemService(AppOpsManager::class.java)
+        return ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), ctx.packageName) == AppOpsManager.MODE_ALLOWED
+    }
+
+    /** Numero e spazio delle app installate (per la Home: non carica nomi e icone). */
+    fun appsStat(ctx: Context): CatStat {
+        val usage = hasUsageAccess(ctx)
+        val ssm = ctx.getSystemService(StorageStatsManager::class.java)
+        var size = 0L
+        var n = 0
+        val pkgs = try { ctx.packageManager.getInstalledPackages(0) } catch (_: Exception) { emptyList() }
+        for (pi in pkgs) {
+            val ai = pi.applicationInfo ?: continue
+            if (isSystemApp(ai)) continue
+            size += appSize(ai, pi.packageName, usage, ssm).first
+            n++
+        }
+        return CatStat(size, n)
+    }
+
+    /** App di sistema non aggiornata dall'utente. */
+    private fun isSystemApp(ai: ApplicationInfo) =
+        (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0 && (ai.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
+
+    /** (spazio, cache) di un'app: reale con l'accesso ai dati di utilizzo, altrimenti solo gli APK. */
+    private fun appSize(ai: ApplicationInfo, pkg: String, usage: Boolean, ssm: StorageStatsManager): Pair<Long, Long> {
+        if (usage) try {
+            val st = ssm.queryStatsForPackage(StorageManager.UUID_DEFAULT, pkg, Process.myUserHandle())
+            return (st.appBytes + st.dataBytes) to st.cacheBytes
+        } catch (_: Exception) { }
+        val apk = ai.sourceDir?.let { File(it).length() } ?: 0L
+        return (apk + (ai.splitSourceDirs?.sumOf { File(it).length() } ?: 0L)) to 0L
+    }
+
+    fun apps(ctx: Context, includeSystem: Boolean = false): List<AppEntry> {
+        val pm = ctx.packageManager
+        val usage = hasUsageAccess(ctx)
+        val ssm = ctx.getSystemService(StorageStatsManager::class.java)
+        val pkgs = try { pm.getInstalledPackages(0) } catch (_: Exception) { emptyList() }
+        return pkgs.mapNotNull { pi ->
+            val ai = pi.applicationInfo ?: return@mapNotNull null
+            val system = isSystemApp(ai)
+            if (system && !includeSystem) return@mapNotNull null
+            val apk = File(ai.sourceDir ?: return@mapNotNull null)
+            val splits = ai.splitSourceDirs?.map { File(it) }.orEmpty()
+            val (size, cache) = appSize(ai, pi.packageName, usage, ssm)
+            AppEntry(
+                label = ai.loadLabel(pm).toString(),
+                pkg = pi.packageName,
+                version = pi.versionName ?: "",
+                size = size,
+                cache = cache,
+                apk = apk,
+                splitApks = splits,
+                updated = pi.lastUpdateTime,
+                system = system,
+            )
+        }
+    }
+
+    fun appIcon(ctx: Context, pkg: String): android.graphics.drawable.Drawable? =
+        try { ctx.packageManager.getApplicationIcon(pkg) } catch (_: PackageManager.NameNotFoundException) { null }
 
     fun apkIcon(ctx: Context, f: File): android.graphics.drawable.Drawable? = try {
         val pm = ctx.packageManager

@@ -15,8 +15,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
+import net.lingala.zip4j.io.outputstream.ZipOutputStream
+import net.lingala.zip4j.model.enums.CompressionLevel
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -147,6 +147,29 @@ object FileOps {
     }
 
 
+    /** Copia l'APK di un'app; se è divisa in più parti le mette tutte in un .apks (uno ZIP). */
+    fun packApp(base: File, splits: List<File>, out: File) {
+        if (splits.isEmpty()) { base.copyTo(out, overwrite = true); return }
+        java.util.zip.ZipOutputStream(FileOutputStream(out).buffered()).use { zos ->
+            (listOf(base) + splits).forEach { f ->
+                zos.putNextEntry(java.util.zip.ZipEntry(f.name))
+                FileInputStream(f).use { it.copyTo(zos) }
+                zos.closeEntry()
+            }
+        }
+    }
+
+    fun exportApp(ctx: Context, base: File, splits: List<File>, name: String) = launchOp(ctx, "Salvataggio APK") {
+        val dir = File(ROOT, android.os.Environment.DIRECTORY_DOWNLOADS).apply { mkdirs() }
+        val dest = uniqueFile(dir, name + if (splits.isEmpty()) ".apk" else ".apks")
+        it.totals(0, 1)
+        it.file(dest.name, 0)
+        try { packApp(base, splits, dest) } catch (e: Exception) { dest.delete(); throw e }
+        touch(dest)
+        it.fileDone()
+        "Salvato in Download/${dest.name}"
+    }
+
     /** Salva contenuti ricevuti da altre app (Condividi) nella cartella [dest]. */
     fun saveUris(ctx: Context, uris: List<android.net.Uri>, dest: File) = launchOp(ctx, "Salvataggio") {
         val app = ctx.applicationContext
@@ -256,27 +279,46 @@ object FileOps {
         if (files.size == 1) "Ripristinato" else "Ripristinati ${files.size} elementi"
     }
 
-    // ---------- ZIP per la condivisione delle cartelle ----------
+    // ---------- Comprimi / Estrai ----------
+
+    fun zip(
+        ctx: Context, sources: List<File>, target: File,
+        level: CompressionLevel = CompressionLevel.NORMAL, password: String? = null, compatible: Boolean = false,
+    ) = launchOp(ctx, "Compressione") {
+        try {
+            zipTo(target, sources, it, level, password, compatible)
+        } catch (e: Exception) {
+            target.delete() // niente ZIP a metà se annullato o in errore
+            throw e
+        }
+        touch(target)
+        "Creato «${target.name}»"
+    }
 
     /**
      * Comprime [sources] (file e cartelle, con il loro nome) in [target] mostrando l'avanzamento.
      * Usato sia da «Comprimi» sia da «Condividi» per le cartelle.
      */
-    private suspend fun zipTo(target: File, sources: List<File>, job: JobTracker) {
+    private suspend fun zipTo(
+        target: File, sources: List<File>, job: JobTracker,
+        level: CompressionLevel = CompressionLevel.NORMAL, password: String? = null, compatible: Boolean = false,
+    ) {
         val (bytes, count) = measure(sources)
         job.totals(bytes, count)
         val buf = ByteArray(COPY_BUFFER)
-        ZipOutputStream(FileOutputStream(target).buffered()).use { zos ->
+        ZipOutputStream(FileOutputStream(target).buffered(), password?.toCharArray()).use { zos ->
             for (s in sources) {
                 val base = s.parentFile ?: s
                 for (f in s.walkTopDown()) {
                     coroutineContext.ensureActive()
                     if (f == target) continue
                     val rel = f.absolutePath.removePrefix(base.absolutePath).trimStart('/')
-                    val entry = ZipEntry(if (f.isDirectory) "$rel/" else rel).apply { time = f.lastModified() }
-                    zos.putNextEntry(entry)
-                    if (!f.isDirectory) {
+                    if (f.isDirectory) {
+                        zos.putNextEntry(Archives.parameters("$rel/", f, level, null))
+                        zos.closeEntry()
+                    } else {
                         job.file(f.name, f.length())
+                        zos.putNextEntry(Archives.parameters(rel, f, level, password, compatible))
                         FileInputStream(f).use { input ->
                             input.pump(zos, buf) { r ->
                                 coroutineContext.ensureActive()
@@ -284,9 +326,9 @@ object FileOps {
                                 job.bytes(r.toLong())
                             }
                         }
+                        zos.closeEntry()
                         job.fileDone()
                     }
-                    zos.closeEntry()
                 }
             }
         }

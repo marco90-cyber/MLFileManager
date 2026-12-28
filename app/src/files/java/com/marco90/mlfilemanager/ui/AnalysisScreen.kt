@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.marco90.mlfilemanager.data.AppEntry
 import com.marco90.mlfilemanager.data.AppSettings
 import com.marco90.mlfilemanager.data.Cat
 import com.marco90.mlfilemanager.data.FileItem
@@ -66,6 +67,7 @@ import kotlinx.coroutines.withContext
 private data class Analysis(
     val storage: StorageInfo,
     val cats: List<Triple<String, Long, Color>>,
+    val apps: List<AppEntry>?,
     val large: List<FileItem>,
     val dups: List<List<FileItem>>,
 )
@@ -87,6 +89,7 @@ fun AnalysisScreen(nav: Nav) {
                 val aud = async { Media.stat(ctx, Cat.AUDIO).size }
                 val doc = async { Media.stat(ctx, Cat.DOCUMENTS).size }
                 val arc = async { Media.stat(ctx, Cat.ARCHIVES).size }
+                val apps = async { if (Media.hasUsageAccess(ctx)) Media.apps(ctx).sortedByDescending { it.size } else null }
                 val large = async { Media.largeFiles() }
                 val dups = async { Media.duplicates() }
                 val known = img.await() + vid.await() + aud.await() + doc.await() + arc.await()
@@ -100,7 +103,7 @@ fun AnalysisScreen(nav: Nav) {
                         Triple("Archivi", arc.await(), Color(0xFFB26A00)),
                         Triple("Documenti", doc.await(), Color(0xFF1D3F8A)),
                     ),
-                    large.await(), dups.await()
+                    apps.await(), large.await(), dups.await()
                 )
             }
         }
@@ -141,6 +144,28 @@ fun AnalysisScreen(nav: Nav) {
                 }
             }
 
+            // App
+            MLCard {
+                val apps = d.apps
+                if (apps == null) {
+                    Header("Applicazioni", "")
+                    Text(
+                        "Consenti l'accesso ai dati di utilizzo per vedere quanto spazio usano le app e la loro cache.",
+                        style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(vertical = 10.dp)
+                    )
+                    Button(onClick = { ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) { Text("Consenti l'accesso") }
+                } else {
+                    var all by rememberSaveable { mutableStateOf(false) }
+                    Header("Applicazioni", formatSize(apps.sumOf { it.size }, s.binaryUnits))
+                    Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        apps.take(if (all) 30 else 3).forEach { a ->
+                            AppLine(a.pkg, a.label, formatSize(a.size, s.binaryUnits)) { nav.push(Screen.Apps) }
+                        }
+                    }
+                    if (apps.size > 3) TextButton(onClick = { all = !all }) { Text(if (all) "Mostra meno" else "Mostra tutto") }
+                }
+            }
+
             // File grandi
             MLCard {
                 var all by rememberSaveable { mutableStateOf(false) }
@@ -156,6 +181,26 @@ fun AnalysisScreen(nav: Nav) {
                 if (d.large.size > 3) TextButton(onClick = { all = !all }) { Text(if (all) "Mostra meno" else "Mostra tutto") }
             }
 
+            // Cache
+            d.apps?.let { apps ->
+                val withCache = apps.filter { it.cache > 0 }.sortedByDescending { it.cache }
+                MLCard {
+                    var all by rememberSaveable { mutableStateOf(false) }
+                    Header("File di cache", formatSize(withCache.sumOf { it.cache }, s.binaryUnits))
+                    Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        withCache.take(if (all) 30 else 3).forEach { a ->
+                            AppLine(a.pkg, a.label, formatSize(a.cache, s.binaryUnits)) {
+                                ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${a.pkg}")))
+                            }
+                        }
+                    }
+                    Text(
+                        "Tocca un'app per svuotarne la cache dalle sue info (Android non permette di farlo per tutte insieme).",
+                        style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp)
+                    )
+                    if (withCache.size > 3) TextButton(onClick = { all = !all }) { Text(if (all) "Mostra meno" else "Mostra tutto") }
+                }
+            }
 
             // Duplicati
             MLCard {
@@ -212,6 +257,19 @@ private fun Donut(st: StorageInfo, cats: List<Triple<String, Long, Color>>) {
             }
         }
         Text("${st.percent}%", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun AppLine(pkg: String, label: String, value: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        AppIcon(pkg, 36.dp)
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
     }
 }
 

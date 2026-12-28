@@ -7,3 +7,6 @@
 -keepattributes SourceFile,LineNumberTable,*Annotation*
 -keep class org.apache.commons.net.** { *; }
 -dontwarn org.apache.commons.net.**
+# 7-Zip chiama il Java dal codice nativo
+-keep class net.sf.sevenzipjbinding.** { *; }
+-keep class net.lingala.zip4j.** { *; }

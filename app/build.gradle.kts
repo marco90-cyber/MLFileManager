@@ -19,6 +19,8 @@ android {
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
+        // Solo telefoni e tablet ARM: le librerie degli archivi per PC raddoppierebbero il peso
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     // Il server per MLFoto ora è l'app MlServer; la cartella src/files resta il "flavor" del file manager.
@@ -98,6 +100,9 @@ dependencies {
     "filesImplementation"("androidx.media3:media3-exoplayer:1.4.1")
     "filesImplementation"("androidx.media3:media3-ui:1.4.1")
     "filesImplementation"("commons-net:commons-net:3.11.1")
+    // Archivi: ZIP (anche con password) e, in sola lettura, RAR, 7z, TAR
+    "filesImplementation"("net.lingala.zip4j:zip4j:2.11.5")
+    "filesImplementation"("com.github.omicronapps:7-Zip-JBinding-4Android:Release-16.02-2.03")
 
     // Serve solo per il tema XML Material3 della finestra
     implementation("com.google.android.material:material:1.12.0")

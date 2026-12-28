@@ -103,11 +103,12 @@ fun HomeScreen(nav: Nav) {
     LaunchedEffect(changed) {
         withContext(Dispatchers.IO) {
             coroutineScope {
-                listOf(Cat.IMAGES, Cat.AUDIO, Cat.VIDEO, Cat.DOCUMENTS, Cat.RECENT, Cat.DOWNLOAD, Cat.TRASH).map { c ->
+                listOf(Cat.IMAGES, Cat.AUDIO, Cat.VIDEO, Cat.DOCUMENTS, Cat.RECENT, Cat.APPS, Cat.DOWNLOAD, Cat.TRASH).map { c ->
                     async {
                         val st = when (c) {
                             Cat.DOWNLOAD -> Media.folderStat(File(ROOT, Environment.DIRECTORY_DOWNLOADS))
                             Cat.TRASH -> Trash.list().let { l -> CatStat(l.sumOf { it.file.walkTopDown().filter { f -> f.isFile }.sumOf { f -> f.length() } }, l.size) }
+                            Cat.APPS -> Media.appsStat(ctx) // senza caricare nomi e icone di tutte le app
                             else -> Media.stat(ctx, c)
                         }
                         withContext(Dispatchers.Main) { stats[c] = st }
@@ -175,7 +176,7 @@ fun HomeScreen(nav: Nav) {
 
         SectionTitle("Categorie")
         val tiles = buildList<Cat?> {
-            add(Cat.DOWNLOAD); add(Cat.IMAGES); add(Cat.AUDIO); add(Cat.VIDEO); add(Cat.DOCUMENTS); add(Cat.RECENT)
+            add(Cat.DOWNLOAD); add(Cat.IMAGES); add(Cat.AUDIO); add(Cat.VIDEO); add(Cat.DOCUMENTS); add(Cat.APPS); add(Cat.RECENT)
             add(null) // Strumenti/Rete
             add(Cat.TRASH)
         }
@@ -188,6 +189,7 @@ fun HomeScreen(nav: Nav) {
                         } else CategoryTile(c, stats[c], s.binaryUnits, Modifier.weight(1f)) {
                             when (c) {
                                 Cat.DOWNLOAD -> nav.openFolder(File(ROOT, Environment.DIRECTORY_DOWNLOADS))
+                                Cat.APPS -> nav.push(Screen.Apps)
                                 Cat.TRASH -> nav.push(Screen.Trash)
                                 else -> nav.push(Screen.Category(c))
                             }

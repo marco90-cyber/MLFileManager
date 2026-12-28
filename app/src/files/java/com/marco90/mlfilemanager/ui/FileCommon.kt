@@ -183,6 +183,14 @@ fun FileThumb(item: FileItem, thumbnails: Boolean, selected: Boolean = false, si
 }
 
 @Composable
+fun AppIcon(pkg: String, size: Dp = 44.dp) {
+    val ctx = LocalContext.current
+    val icon by produceState<Drawable?>(null, pkg) { value = withContext(Dispatchers.IO) { Media.appIcon(ctx, pkg) } }
+    val d = icon
+    if (d != null) DrawableImage(d, size) else ToneIcon(Icons.Outlined.Android, Tones.green, size, 22.dp)
+}
+
+@Composable
 fun DrawableImage(d: Drawable, size: Dp) {
     val bmp = androidx.compose.runtime.remember(d) { d.toBitmap(128, 128).asImageBitmap() }
     Image(bmp, null, modifier = Modifier.size(size))

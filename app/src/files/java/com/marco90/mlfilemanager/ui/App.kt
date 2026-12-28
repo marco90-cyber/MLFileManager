@@ -63,6 +63,8 @@ import com.marco90.mlfilemanager.data.installApk
 import com.marco90.mlfilemanager.data.openExternal
 import com.marco90.mlfilemanager.viewer.AudioPlayerScreen
 import com.marco90.mlfilemanager.viewer.ImageViewerScreen
+import com.marco90.mlfilemanager.viewer.TextEditorScreen
+import com.marco90.mlfilemanager.viewer.PdfViewerScreen
 import com.marco90.mlfilemanager.viewer.VideoPlayerScreen
 import com.marco.mltheme.MLTheme
 import java.io.File
@@ -76,6 +78,9 @@ sealed interface Screen {
     data object Analysis : Screen
     data object Devices : Screen
     data object Network : Screen
+    data object Apps : Screen
+    data class Archive(val path: String) : Screen
+    data class Pdf(val path: String) : Screen
     data object Settings : Screen
     data object Trash : Screen
     data object Updates : Screen
@@ -84,6 +89,7 @@ sealed interface Screen {
     data class Images(val paths: List<String>, val index: Int) : Screen
     data class Video(val path: String) : Screen
     data class Audio(val paths: List<String>, val index: Int) : Screen
+    data class Text(val path: String) : Screen
     /** Scelta della cartella dove salvare ciò che arriva da Condividi. */
     data class SaveTo(val uris: List<String>) : Screen
 }
@@ -163,6 +169,9 @@ fun AppRoot() {
                     Screen.Analysis -> AnalysisScreen(nav)
                     Screen.Devices -> DevicesScreen(nav)
                     Screen.Network -> ServerScreen(onBack = { nav.pop() })
+                    Screen.Apps -> AppsScreen(nav)
+                    is Screen.Archive -> ArchiveScreen(nav, s.path)
+                    is Screen.Pdf -> PdfViewerScreen(nav, s.path)
                     Screen.Settings -> SettingsScreen(nav)
                     Screen.Trash -> TrashScreen(nav)
                     Screen.Updates -> UpdatesScreen({ nav.pop() }, { nav.push(Screen.Log) })
@@ -171,10 +180,12 @@ fun AppRoot() {
                     is Screen.Images -> ImageViewerScreen(nav, s.paths, s.index)
                     is Screen.Video -> VideoPlayerScreen(nav, s.path)
                     is Screen.Audio -> AudioPlayerScreen(nav, s.paths, s.index)
+                    is Screen.Text -> TextEditorScreen(nav, s.path)
                     is Screen.SaveTo -> SaveToScreen(nav, s.uris)
                 }
             }
             ProgressDialog()
+            PromptDialogs()
             Messages()
             AppUpdateHost()
         }
@@ -194,6 +205,9 @@ fun openItem(ctx: android.content.Context, nav: Nav, item: FileItem, siblings: L
             val list = siblings.filter { it.kind == Kind.AUDIO }
             nav.push(Screen.Audio(list.map { it.path }, list.indexOfFirst { it.path == item.path }.coerceAtLeast(0)))
         }
+        Kind.TEXT -> nav.push(Screen.Text(item.path))
+        Kind.ARCHIVE -> nav.push(Screen.Archive(item.path))
+        Kind.DOCUMENT -> if (item.name.endsWith(".pdf", true)) nav.push(Screen.Pdf(item.path)) else openExternal(ctx, item.file)
         Kind.APK -> if (item.name.endsWith(".apk", true)) installApk(ctx, item.file) else openExternal(ctx, item.file)
         else -> openExternal(ctx, item.file)
     }

@@ -103,6 +103,9 @@ fun SettingsScreen(nav: Nav) {
             ) {
                 ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + ctx.packageName)))
             }
+            MLNavRow("Accesso ai dati di utilizzo", "Per lo spazio delle app e la cache", icon = Icons.Outlined.Straighten) {
+                ctx.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            }
         }
 
         MLGroup("Aggiornamenti e debug") {
