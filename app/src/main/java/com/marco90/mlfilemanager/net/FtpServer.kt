@@ -274,6 +274,13 @@ class FtpServer(
                 }
                 "ABOR" -> reply("226 OK")
                 "SITE" -> {
+                    // SITE INDEX <cartella>: analizza le foto per la ricerca (lo usa MLFoto); risponde quante mancano
+                    if (arg.startsWith("INDEX ", ignoreCase = true)) {
+                        val dir = resolve(arg.substringAfter(' '))
+                        if (dir != null && dir.isDirectory) reply("200 ${Indexer.request(dir, keep = true)}")
+                        else reply("550 Folder not found")
+                        return true
+                    }
                     val ip = if (arg.equals("TAILSCALE", ignoreCase = true)) Tailscale.address() else null
                     // SITE SPACE <cartella>: spazio totale e libero di quella memoria (lo usa MLFoto)
                     val space = if (arg.startsWith("SPACE", ignoreCase = true)) {

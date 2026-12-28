@@ -52,6 +52,7 @@ class HttpServer(
                 "/", "/browse" -> newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", webPage)
                 "/api/list" -> list(param(session, "path") ?: "/")
                 "/api/photos" -> photos(param(session, "path") ?: "/")
+                "/api/index" -> index(param(session, "path") ?: "/")
                 "/thumb" -> thumb(param(session, "path") ?: "")
                 "/dl" -> download(session, param(session, "path") ?: "")
                 "/put" -> put(session)
@@ -214,6 +215,17 @@ class HttpServer(
         val dir = resolve(path)
         if (dir == null || !dir.isDirectory) return text(Response.Status.NOT_FOUND, "Cartella non trovata")
         val json = WebGallery.list(fs, dir, showHidden)
+        return newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", json.toString()).apply {
+            addHeader("Cache-Control", "no-store")
+        }
+    }
+
+    /** Cose e parole riconosciute nelle foto di una cartella; intanto si analizzano quelle mancanti. */
+    private fun index(path: String): Response {
+        val dir = resolve(path)
+        if (dir == null || !dir.isDirectory) return text(Response.Status.NOT_FOUND, "Cartella non trovata")
+        val left = Indexer.request(dir, keep = false)
+        val json = org.json.JSONObject().put("left", left).put("items", org.json.JSONObject(Indexer.results(dir) as Map<*, *>))
         return newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", json.toString()).apply {
             addHeader("Cache-Control", "no-store")
         }

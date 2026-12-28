@@ -230,7 +230,7 @@ footer { margin-top: 24px; }
   <div class="page-head"><div><h1>MLFileManager</h1><div class="sub">Foto e file del telefono, da questo dispositivo.</div></div>
     <div class="tabs"><button data-act="showFiles" id="tabFiles" aria-pressed="true">File</button><button data-act="showPhotos" id="tabPhotos" aria-pressed="false">Foto</button></div></div>
   <section id="gallery" class="hidden">
-    <div class="ghead"><label class="hint" for="gRoot">Cartella</label><select id="gRoot"></select><span class="hint" id="gCount"></span></div>
+    <div class="ghead"><label class="hint" for="gRoot">Cartella</label><select id="gRoot"></select><input type="search" id="gFind" placeholder="Cerca: cane, mare, scontrino, dicembre…" style="flex:1;min-width:200px"><span class="hint" id="gCount"></span></div>
     <div id="gList"></div>
     <div id="gMore" style="height:1px"></div>
   </section>
@@ -508,7 +508,7 @@ async function pollTransfers() {
 }
 
 // ---- Galleria ----------------------------------------------------------------------------
-const gallery = {all: [], shown: 0, open: -1, loaded: false};
+const gallery = {all: [], every: [], index: {}, asked: false, shown: 0, open: -1, loaded: false};
 const dayFmt = new Intl.DateTimeFormat('it', {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'});
 function tab(photos) {
   document.body.classList.toggle('photos', photos);
@@ -535,15 +535,43 @@ async function loadRoots() {
 async function loadPhotos(root) {
   $('#gCount').textContent = 'Cerco le foto…';
   $('#gList').innerHTML = '';
-  gallery.all = []; gallery.shown = 0;
+  gallery.all = []; gallery.every = []; gallery.index = {}; gallery.asked = false; gallery.shown = 0;
+  $('#gFind').value = '';
   try {
     const list = await (await api('/api/photos?path=' + q(root))).json();
     if ($('#gRoot').value !== root) return;
-    gallery.all = list.sort((a, b) => b.date - a.date);
+    gallery.all = gallery.every = list.sort((a, b) => b.date - a.date);
     $('#gCount').textContent = list.length ? list.length + ' tra foto e video' : 'Nessuna foto in questa cartella';
     more();
   } catch (e) { $('#gCount').textContent = ''; toast(e.message, true); }
 }
+// La ricerca usa nome, data e quello che il telefono ha riconosciuto nelle foto
+function find() {
+  const words = $('#gFind').value.toLowerCase().split(' ').filter(Boolean);
+  gallery.all = !words.length ? gallery.every : gallery.every.filter(f => {
+    const name = f.path.split('/').pop();
+    const all = `${name} ${dayFmt.format(f.date)} ${f.video ? 'video' : 'foto'} ${gallery.index[name + '|' + f.size] || ''}`.toLowerCase();
+    return words.every(w => all.includes(w));
+  });
+  gallery.shown = 0; $('#gList').innerHTML = '';
+  $('#gCount').textContent = gallery.all.length + (words.length ? ' trovate' : ' tra foto e video')
+    + (gallery.left > 0 ? ` · analisi in corso, ne restano ${gallery.left}` : '');
+  more();
+}
+async function askIndex(root) {
+  try {
+    const d = await (await api('/api/index?path=' + q(root))).json();
+    if ($('#gRoot').value !== root || !gallery.asked) return;
+    gallery.index = d.items; gallery.left = d.left;
+    if ($('#gFind').value && gallery.open < 0) find();
+    else $('#gCount').textContent = gallery.every.length + ' tra foto e video' + (d.left > 0 ? ` · analisi in corso, ne restano ${d.left}` : '');
+    if (d.left > 0) setTimeout(() => { if ($('#gRoot').value === root && gallery.asked) askIndex(root); }, 15000);
+  } catch (e) { toast(e.message, true); }
+}
+$('#gFind').onfocus = () => { if (!gallery.asked) { gallery.asked = true; askIndex($('#gRoot').value); } };
+let typing;
+$('#gFind').oninput = () => { clearTimeout(typing); typing = setTimeout(find, 250); };
+
 // Si disegna un pezzo alla volta, scorrendo
 function more() {
   const end = Math.min(gallery.shown + 120, gallery.all.length), box = $('#gList');

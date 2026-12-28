@@ -89,6 +89,9 @@ dependencies {
 
     // Accesso da browser (server HTTP)
     implementation("org.nanohttpd:nanohttpd:2.3.1")
+    // Cose e testo nelle foto ricevute, riconosciuti su questo dispositivo
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:image-labeling:17.0.9")
 
     // Client FTP per aprire gli altri dispositivi in rete
     implementation("commons-net:commons-net:3.11.1")

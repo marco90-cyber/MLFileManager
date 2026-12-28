@@ -199,6 +199,7 @@ class NetService : Service() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MLFileManager:net").apply { acquire() }
 
         s.netDesired = true
+        Indexer.start(this)
         AppLog.i("Rete", "Servizio avviato: ${ftpUrl ?: "FTP spento"} · ${httpUrl ?: "browser spento"}")
         if (error != null) AppLog.w("Rete", error)
         Net.set(NetStatus(running = true, ftpUrl = ftpUrl, httpUrl = httpUrl, user = user, password = pwd, error = error))
@@ -209,6 +210,7 @@ class NetService : Service() {
 
     private fun stopAll() {
         Discovery.unregister(this)
+        Indexer.stop()
         handler.removeCallbacks(ticker)
         ftp?.stop(); ftp = null
         http?.stop(); http = null
