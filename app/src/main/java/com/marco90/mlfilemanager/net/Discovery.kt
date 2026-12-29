@@ -34,9 +34,11 @@ data class RemoteDevice(
     val manual: Boolean = false,
     /** Secondo indirizzo (Tailscale), usato quando quello locale non risponde. */
     val alt: String = "",
+    /** Chiave fissa di un server salvato e poi modificato: resta lo stesso anche se cambiano nome o indirizzo. */
+    val id: String = "",
 ) {
     val appName: String get() = if (fmPlus) "File Manager+" else "MLFileManager"
-    val key: String get() = if (manual) "man:$host:$port" else (if (fmPlus) "fm+:" else "ml:") + name
+    val key: String get() = if (id.isNotEmpty()) id else if (manual) "man:$host:$port" else (if (fmPlus) "fm+:" else "ml:") + name
 }
 
 /**
@@ -111,15 +113,15 @@ object Discovery {
     private var users = 0
 
     @Synchronized
-    fun start(ctx: Context, known: () -> List<RemoteDevice> = { emptyList() }) {
+    fun start(ctx: Context) {
         users++
         if (listeners.isNotEmpty()) return
         val nsd = ctx.getSystemService(NsdManager::class.java) ?: return
         nsdRef = nsd
-        synchronized(found) { found.clear(); fromSaved.clear() }
+        synchronized(found) { found.clear() }
         publish()
         _searching.value = true
-        startModemScan(ctx.applicationContext, known)
+        startModemScan(ctx.applicationContext)
         for ((type, fm) in listOf(TYPE_ML to false, TYPE_FMPLUS to true)) {
             val l = object : NsdManager.DiscoveryListener {
                 override fun onDiscoveryStarted(t: String) {}
@@ -162,12 +164,11 @@ object Discovery {
 
     private var scanner: Thread? = null
 
-    private fun startModemScan(ctx: Context, known: () -> List<RemoteDevice>) {
+    private fun startModemScan(ctx: Context) {
         val port = AppSettings.get(ctx).netPort
         scanner = thread(isDaemon = true) {
             try {
                 while (true) {
-                    probeSaved(known())
                     scanBehindModem(ctx, port)
                     Thread.sleep(10_000)
                 }
@@ -188,23 +189,6 @@ object Discovery {
             results.forEach { found[it.key] = it }
         }
         if (results.isNotEmpty()) publish()
-    }
-
-    /** Chiavi dei server salvati che risultano accesi solo perché hanno risposto all'indirizzo noto. */
-    private val fromSaved = HashSet<String>()
-
-    /** Gli annunci non passano da Tailscale: i server salvati si provano ai loro indirizzi. */
-    private fun probeSaved(saved: List<RemoteDevice>) {
-        for (d in saved) {
-            if (d.fmPlus) continue
-            val up = listOf(d.host, d.alt).any { it.isNotEmpty() && probe(it, d.port, 3000) != null }
-            synchronized(found) {
-                if (up) {
-                    if (d.key !in found) { found[d.key] = d.copy(online = true); fromSaved += d.key }
-                } else if (fromSaved.remove(d.key)) found.remove(d.key)
-            }
-            publish()
-        }
     }
 
     /** Indirizzo esterno del router, solo se è privato (quindi un'altra rete locale dietro di lui). */
@@ -242,10 +226,10 @@ object Discovery {
     } catch (_: Exception) { null }
 
     /** Un server FTP di MLFileManager risponde a questo indirizzo? */
-    private fun probe(ip: String, port: Int, wait: Int = 700): RemoteDevice? = try {
+    private fun probe(ip: String, port: Int): RemoteDevice? = try {
         Socket().use { s ->
-            s.connect(InetSocketAddress(ip, port), wait)
-            s.soTimeout = maxOf(1500, wait)
+            s.connect(InetSocketAddress(ip, port), 700)
+            s.soTimeout = 1500
             val hello = s.getInputStream().bufferedReader().readLine().orEmpty()
             if (!hello.startsWith("220 MLFileManager")) null
             else RemoteDevice(hello.substringAfter('|', "").trim().ifEmpty { "Telefono $ip" }, ip, port)
@@ -281,7 +265,7 @@ object Discovery {
                     val host = hostOf(info)
                     if (host != null && !(fm.not() && info.serviceName == ownName)) {
                         val d = RemoteDevice(info.serviceName, host, info.port, fm)
-                        synchronized(found) { found[d.key] = d; fromSaved.remove(d.key) }
+                        synchronized(found) { found[d.key] = d }
                         AppLog.d("Rete", "Trovato ${d.appName}: ${d.name} ($host:${d.port})")
                         publish()
                     }

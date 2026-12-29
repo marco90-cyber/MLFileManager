@@ -1,9 +1,7 @@
 package com.marco90.mlfilemanager.ui
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,23 +30,19 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Usb
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,20 +66,14 @@ import com.marco90.mlfilemanager.data.Volumes
 import com.marco90.mlfilemanager.data.downloadsDir
 import com.marco90.mlfilemanager.data.formatSize
 import com.marco90.mlfilemanager.data.whatLabel
-import com.marco90.mlfilemanager.net.DeviceStore
 import com.marco90.mlfilemanager.net.Net
 import com.marco90.mlfilemanager.net.Pending
-import com.marco90.mlfilemanager.net.RemoteDevice
 import com.marco90.mlfilemanager.net.RemoteOps
-import com.marco90.mlfilemanager.net.Tailscale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.net.InetSocketAddress
-import java.net.Socket
 
 @Composable
 fun HomeScreen(nav: Nav) {
@@ -238,82 +226,6 @@ private fun ExtraVolumes(nav: Nav, changed: Int, binary: Boolean) {
             Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp).clip(RoundedCornerShape(24.dp))
                 .background(cs.surfaceContainer).clickable { nav.openFolder(v.dir) }
         ) { Chevron() }
-    }
-}
-
-/** Server a cui ci si è collegati: restano in home, con lo stato. Tenendo premuto si dimenticano. */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun SavedServers(nav: Nav) {
-    val ctx = LocalContext.current
-    val s = AppSettings.get(ctx)
-    val cs = MaterialTheme.colorScheme
-    var version by remember { mutableStateOf(0) }
-    val servers = remember(version) { DeviceStore.saved(ctx).map { it.device }.sortedBy { it.name.lowercase() } }
-    var forget by remember { mutableStateOf<RemoteDevice?>(null) }
-    if (servers.isEmpty()) return
-    var tailscale by remember { mutableStateOf(Tailscale.address()) }
-    // 0 = non risponde, 1 = in rete locale, 2 = via Tailscale
-    val online by produceState(emptyMap<String, Int>(), servers) {
-        while (true) {
-            value = withContext(Dispatchers.IO) {
-                coroutineScope {
-                    servers.map { d ->
-                        async {
-                            fun answers(host: String, ms: Int) =
-                                try { Socket().use { it.connect(InetSocketAddress(host, d.port), ms) }; true } catch (_: Exception) { false }
-                            d.key to when {
-                                answers(d.host, 1500) -> 1
-                                d.alt.isNotEmpty() && answers(d.alt, 3000) -> 2
-                                else -> 0
-                            }
-                        }
-                    }.map { it.await() }.toMap()
-                }
-            }
-            tailscale = Tailscale.address()
-            delay(8000)
-        }
-    }
-    SectionTitle("Server salvati")
-    Column(Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(24.dp)), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        servers.forEach { d ->
-            val up = online[d.key]
-            val state = when (up) {
-                null -> "Controllo…"
-                1 -> "Collegabile"
-                2 -> "Collegabile con Tailscale"
-                else -> if (d.alt.isNotEmpty() && tailscale == null && s.tailscaleAuto) "Tocca: provo con Tailscale" else "Non raggiungibile"
-            }
-            InfoRow(
-                Icons.Outlined.Devices, if (up != null && up > 0) Tones.teal else Tones.slate, d.name,
-                "$state · ${if (up == 2) d.alt else d.host}:${d.port}",
-                Modifier.background(cs.surfaceContainer).combinedClickable(onClick = { nav.push(Screen.Remote(d)) }, onLongClick = { forget = d })
-            ) { Chevron() }
-        }
-    }
-    if (tailscale == null && servers.any { it.alt.isNotEmpty() && online[it.key] == 0 }) {
-        TailscaleCard(null, false, Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp))
-    }
-    forget?.let { d ->
-        var alt by remember(d.key) { mutableStateOf(d.alt) }
-        AlertDialog(
-            onDismissRequest = { forget = null },
-            title = { Text(d.name) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Indirizzo locale: ${d.host}:${d.port}", style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(alt, { alt = it }, label = { Text("Indirizzo Tailscale (fuori casa)") }, singleLine = true)
-                }
-            },
-            confirmButton = { TextButton(onClick = { DeviceStore.setAlt(ctx, d.key, alt.trim()); forget = null; version++ }) { Text("Salva") } },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = { DeviceStore.forget(ctx, d); forget = null; version++ }) { Text("Dimentica") }
-                    TextButton(onClick = { forget = null }) { Text("Annulla") }
-                }
-            }
-        )
     }
 }
 

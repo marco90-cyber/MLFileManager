@@ -13,6 +13,7 @@ Gestore di file per Android delle **MLapps**, ispirato a File Manager+, in stile
 - Ricerca con filtri per tipo, dimensione e data
 - **Accesso da rete**: server FTP e dal browser, per passare file al PC
 - Analisi archiviazione: categorie, file grandi, download duplicati
+- Server salvati: stato, modifica di nome, indirizzi, porta e password, prova del collegamento
 - Dispositivi: ricerca in rete e collegamento FTP agli altri, anche fuori casa con Tailscale
 - Server come la memoria del telefono: ricerca con filtri, copia/taglia/incolla (anche tra server), comprimi ed estrai, condividi, proprietà, nuovo file e modifica dei testi, foto da scorrere, video e musica in streaming
 

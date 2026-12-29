@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NoteAdd
@@ -50,6 +51,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -89,10 +91,10 @@ import com.marco90.mlfilemanager.net.RemoteItem
 import com.marco90.mlfilemanager.net.RemoteLogin
 import com.marco90.mlfilemanager.net.RemoteOps
 import com.marco90.mlfilemanager.net.RemoteSession
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 // =====================================================================
 //  Navigazione nei file dell'altro dispositivo: come la memoria del telefono
@@ -124,6 +126,7 @@ private sealed interface RDlg {
     data class Archive(val item: RemoteItem) : RDlg
     data class Conflict(val data: RemoteClipData, val names: List<String>, val canReplace: Boolean) : RDlg
     data object Sort : RDlg
+    data object Server : RDlg
 }
 
 private fun RemoteItem.asFileItem() = FileItem(File(path), name, isDir, size, modified, 0)
@@ -133,18 +136,24 @@ private fun editDir(cache: File): File {
     return File(root, "${System.currentTimeMillis()}").apply { mkdirs() }
 }
 
+/** Apre il server com'è salvato adesso: se si cambiano indirizzo o password, la schermata si ricollega. */
+@Composable
+fun RemoteScreen(nav: Nav, opened: RemoteDevice, path: String) {
+    val ctx = LocalContext.current
+    val version = DeviceStore.version
+    val device = remember(version) { DeviceStore.current(ctx, opened) }
+    val login = remember(version) { DeviceStore.login(ctx, device) }
+    if (login == null) LoginDialog(device, onDismiss = { nav.pop() }) {}
+    else key(device.host, device.port, login) { RemoteFolder(nav, device, login, path) }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun RemoteScreen(nav: Nav, device: RemoteDevice, path: String) {
+private fun RemoteFolder(nav: Nav, device: RemoteDevice, login: RemoteLogin, path: String) {
     val ctx = LocalContext.current
     val s = AppSettings.get(ctx)
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
-    val login = remember { DeviceStore.login(ctx, device) }
-    if (login == null) {
-        LoginDialog(device, onDismiss = { nav.pop() }) { nav.replace(Screen.Remote(device, path)) }
-        return
-    }
     val session = remember { RemoteCache.session(device, login) }
 
     var items by remember { mutableStateOf(RemoteCache.listings[path]) }
@@ -337,7 +346,8 @@ fun RemoteScreen(nav: Nav, device: RemoteDevice, path: String) {
                         Item("Nuovo file", Icons.Outlined.NoteAdd) { dialog = RDlg.NewFile }
                         Item("Ricarica", Icons.Outlined.Refresh) { reload++ }
                         Item(if (s.showHidden) "Nascondi file nascosti" else "Mostra file nascosti", Icons.Outlined.Visibility) { s.showHidden = !s.showHidden }
-                        Item("Dimentica la password", Icons.Outlined.Close) { DeviceStore.forget(ctx, device); nav.home() }
+                        Item("Modifica server", Icons.Outlined.Edit) { dialog = RDlg.Server }
+                        Item("Dimentica server", Icons.Outlined.Close) { DeviceStore.forget(ctx, device); nav.home() }
                     }
                 }
             }
@@ -361,7 +371,9 @@ fun RemoteScreen(nav: Nav, device: RemoteDevice, path: String) {
 
             // ---------- Elenco ----------
             when {
-                !searching && error != null -> CenterMessage(error.orEmpty(), cs.error, "Riprova") { reload++ }
+                !searching && error != null -> CenterMessage(error.orEmpty(), cs.error, "Riprova", { reload++ }) {
+                    TextButton(onClick = { dialog = RDlg.Server }) { Text("Modifica server") }
+                }
                 !searching && items == null -> Loading()
                 list.isEmpty() -> CenterMessage(
                     when {
@@ -438,6 +450,7 @@ fun RemoteScreen(nav: Nav, device: RemoteDevice, path: String) {
     // ---------- Finestre ----------
     when (val d = dialog) {
         null -> {}
+        RDlg.Server -> EditServerDialog(device) { dialog = null }
         RDlg.NewFolder -> NameDialog("Nuova cartella", "", "Crea", onDismiss = { dialog = null }) { n ->
             nameError(n) ?: run { dialog = null; act { session.mkdir(RemoteFtp.join(path, n)) }; null }
         }

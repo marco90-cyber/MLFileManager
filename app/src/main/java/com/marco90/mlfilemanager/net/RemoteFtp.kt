@@ -2,6 +2,7 @@ package com.marco90.mlfilemanager.net
 
 import android.content.Context
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.marco90.mlfilemanager.data.AppLog
@@ -43,14 +44,14 @@ data class RemoteLogin(val user: String, val password: String)
 /** Dispositivo e credenziali come si salvano su disco (server salvati e trasferimenti in sospeso). */
 internal fun deviceToJson(d: RemoteDevice, login: RemoteLogin?): JSONObject {
     val o = JSONObject().put("name", d.name).put("host", d.host).put("port", d.port)
-        .put("fm", d.fmPlus).put("manual", d.manual).put("alt", d.alt)
+        .put("fm", d.fmPlus).put("manual", d.manual).put("alt", d.alt).put("id", d.id)
     login?.let { o.put("user", it.user).put("pass", it.password) }
     return o
 }
 
 internal fun deviceFrom(o: JSONObject) = RemoteDevice(
     o.getString("name"), o.getString("host"), o.getInt("port"), o.optBoolean("fm"),
-    online = false, manual = o.optBoolean("manual"), alt = o.optString("alt")
+    online = false, manual = o.optBoolean("manual"), alt = o.optString("alt"), id = o.optString("id")
 )
 
 internal fun loginFrom(o: JSONObject) = if (o.has("user")) RemoteLogin(o.getString("user"), o.optString("pass")) else null
@@ -71,6 +72,10 @@ object RemoteClip {
 object DeviceStore {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("devices", Context.MODE_PRIVATE)
     private val session = HashMap<String, RemoteLogin>()
+    /** Aumenta a ogni modifica: gli elenchi dei server salvati si aggiornano da soli. */
+    var version by mutableIntStateOf(0)
+        private set
+
     /** Indirizzi Tailscale comunicati dai server in questa sessione. */
     private val learned = java.util.concurrent.ConcurrentHashMap<String, String>()
 
@@ -78,11 +83,30 @@ object DeviceStore {
     fun alt(d: RemoteDevice): String =
         learned[d.key] ?: Jobs.app?.let { ctx -> saved(ctx).firstOrNull { it.device.key == d.key }?.device?.alt }?.ifEmpty { null } ?: d.alt
 
-    /** Cambia a mano il secondo indirizzo di un server salvato ("" lo toglie). */
+    private fun write(ctx: Context, d: RemoteDevice, login: RemoteLogin?) {
+        prefs(ctx).edit().putString(d.key, deviceToJson(d, login).toString()).apply()
+        version++
+    }
+
+    /** Il dispositivo com'è salvato adesso (indirizzo e nome possono essere stati modificati). */
+    fun current(ctx: Context, d: RemoteDevice): RemoteDevice = saved(ctx).firstOrNull { it.device.key == d.key }?.device ?: d
+
+    /** Salva le modifiche a un server: resta lo stesso server, anche per i trasferimenti in sospeso. */
+    fun update(ctx: Context, old: RemoteDevice, new: RemoteDevice, login: RemoteLogin?, persist: Boolean) {
+        val d = new.copy(id = old.key)
+        synchronized(session) { if (login == null) session.remove(d.key) else session[d.key] = login }
+        if (d.alt.isEmpty()) learned.remove(d.key) else learned[d.key] = d.alt
+        write(ctx, d, login.takeIf { persist })
+        RemoteClip.value?.let { if (it.device.key == d.key) RemoteClip.value = it.copy(device = d, login = login ?: it.login) }
+    }
+
+    /** Cambia il secondo indirizzo di un server ("" lo toglie). */
     fun setAlt(ctx: Context, key: String, alt: String) {
         if (alt.isEmpty()) learned.remove(key) else learned[key] = alt
         val o = try { JSONObject(prefs(ctx).getString(key, null) ?: return) } catch (_: Exception) { return }
+        if (o.optString("alt") == alt) return
         prefs(ctx).edit().putString(key, o.put("alt", alt).toString()).apply()
+        version++
     }
 
     /** Il server ha detto il suo IP Tailscale: si ricorda, senza toccare un nome scritto a mano. */
@@ -108,14 +132,14 @@ object DeviceStore {
 
     fun remember(ctx: Context, d: RemoteDevice, login: RemoteLogin, persist: Boolean) {
         synchronized(session) { session[d.key] = login }
-        val o = deviceToJson(d.copy(alt = alt(d)), login.takeIf { persist })
-        prefs(ctx).edit().putString(d.key, o.toString()).apply()
+        write(ctx, d.copy(alt = alt(d)), login.takeIf { persist })
     }
 
     fun forget(ctx: Context, d: RemoteDevice) {
         synchronized(session) { session.remove(d.key) }
         learned.remove(d.key)
         prefs(ctx).edit().remove(d.key).apply()
+        version++
     }
 }
 
@@ -295,12 +319,13 @@ object RemoteOps {
 
         fun get(): FTPClient = c?.takeIf { it.isConnected } ?: RemoteFtp.connect(d, login).also { c = it }
 
-        /** Mentre si aspetta: cerca in rete lo stesso dispositivo (il suo IP può cambiare). */
+        /** Mentre si aspetta: riprende l'indirizzo salvato (può essere stato modificato) e cerca in rete lo stesso dispositivo. */
         fun search() {
             val ctx = Jobs.app ?: return
+            d = DeviceStore.current(ctx, d)
             if (d.manual) return
             if (!searching) { Discovery.start(ctx); searching = true }
-            Discovery.devices.value.firstOrNull { it.key == d.key }?.let { d = it }
+            Discovery.devices.value.firstOrNull { it.key == d.key }?.let { d = it.copy(name = d.name, alt = d.alt, id = d.id) }
         }
 
         fun stopSearch() { if (searching) { Discovery.stop(); searching = false } }
@@ -400,7 +425,8 @@ object RemoteOps {
     /** Riprende un trasferimento rimasto a metà. */
     fun resume(ctx: Context, p: PendingTransfer) {
         if (p.id in Pending.running.value) return
-        val login = p.login ?: DeviceStore.login(ctx, p.device)
+        // Prima le credenziali salvate: possono essere state cambiate dopo l'interruzione
+        val login = DeviceStore.login(ctx, p.device) ?: p.login
         if (login == null) { FileOps.post("Collegati prima a ${p.device.name}, poi tocca di nuovo «Riprendi»"); return }
         // Se nel frattempo il server è stato ricollegato con un altro indirizzo, si usa quello nuovo
         val device = DeviceStore.saved(ctx).firstOrNull { it.device.key == p.device.key }?.device ?: p.device

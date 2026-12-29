@@ -42,6 +42,7 @@ fun DevicesScreen(nav: Nav) {
                 Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(24.dp)).background(cs.surfaceContainer).clickable { nav.push(Screen.Network) }
             ) { SeparatedSwitch(net.running) { on -> if (on) Net.start(ctx) else Net.stop(ctx) } }
 
+            SavedServers(nav, tailscaleCard = false)
             DevicesSection(nav)
             TailscaleCard(Tailscale.address(), false, Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp))
         }

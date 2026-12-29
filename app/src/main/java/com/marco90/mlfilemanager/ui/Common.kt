@@ -229,10 +229,11 @@ fun SeparatedSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
 
 /** Messaggio al centro della schermata (vuoto, errore...). */
 @Composable
-fun CenterMessage(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant, action: String? = null, onAction: () -> Unit = {}) {
+fun CenterMessage(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant, action: String? = null, onAction: () -> Unit = {}, more: @Composable () -> Unit = {}) {
     Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(text, color = color, textAlign = TextAlign.Center)
         if (action != null) TextButton(onClick = onAction, modifier = Modifier.padding(top = 8.dp)) { Text(action) }
+        more()
     }
 }
 
