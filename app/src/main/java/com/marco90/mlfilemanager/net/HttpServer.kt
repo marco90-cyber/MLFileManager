@@ -6,9 +6,13 @@ import com.marco90.mlfilemanager.data.invalidName
 import com.marco90.mlfilemanager.data.mimeOf
 import com.marco90.mlfilemanager.data.uniqueFile
 import fi.iki.elonen.NanoHTTPD
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
-import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.IOException
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Accesso da browser: sfoglia, scarica (anche cartelle in zip e video in streaming), carica
@@ -29,7 +33,7 @@ class HttpServer(
     private val WRITES = setOf("/put", "/mkdir", "/delete", "/move")
     private val fs = ShareFs(root)
     /** IP dei browser visti di recente. */
-    private val seen = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val seen = ConcurrentHashMap<String, Long>()
 
     fun recentClients(): Int {
         val limit = System.currentTimeMillis() - 60_000
@@ -41,31 +45,32 @@ class HttpServer(
 
     override fun serve(session: IHTTPSession): Response {
         if (!authorized(session)) {
-            return newFixedLengthResponse(Response.Status.UNAUTHORIZED, "text/plain", "Nome utente e password richiesti").apply {
+            return text(Response.Status.UNAUTHORIZED, "Nome utente e password richiesti").apply {
                 addHeader("WWW-Authenticate", "Basic realm=\"MLFileManager\", charset=\"UTF-8\"")
             }
         }
         session.remoteIpAddress?.let { seen[it] = System.currentTimeMillis() }
-        if (session.uri in WRITES && session.headers["x-ml-request"] == null) return text(Response.Status.FORBIDDEN, "Richiesta rifiutata")
+        if (session.uri in WRITES) when {
+            session.headers["x-ml-request"] == null -> return text(Response.Status.FORBIDDEN, "Richiesta rifiutata")
+            readOnly -> return text(Response.Status.FORBIDDEN, "Sola lettura")
+            session.method != Method.POST && session.method != Method.PUT -> return text(Response.Status.METHOD_NOT_ALLOWED, "Usa POST")
+        }
         return try {
             when (session.uri) {
                 "/", "/browse" -> newFixedLengthResponse(Response.Status.OK, "text/html; charset=utf-8", webPage)
                 "/api/list" -> list(param(session, "path") ?: "/")
                 "/api/photos" -> photos(param(session, "path") ?: "/")
-                "/api/index" -> index(param(session, "path") ?: "/")
                 "/thumb" -> thumb(param(session, "path") ?: "")
                 "/dl" -> download(session, param(session, "path") ?: "")
                 "/put" -> put(session)
-                "/api/transfers" -> newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", Transfers.json()).apply {
-                    addHeader("Cache-Control", "no-store")
-                }
+                "/api/transfers" -> json(Transfers.json())
                 "/move" -> move(session)
                 "/mkdir" -> mkdir(session)
                 "/delete" -> delete(session)
-                else -> newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Non trovato")
+                else -> text(Response.Status.NOT_FOUND, "Non trovato")
             }
         } catch (e: Exception) {
-            newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "text/plain", "Errore: ${e.message}")
+            text(Response.Status.INTERNAL_ERROR, "Errore: ${e.message}")
         }
     }
 
@@ -82,6 +87,10 @@ class HttpServer(
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
     private fun text(status: Response.Status, msg: String) = newFixedLengthResponse(status, "text/plain; charset=utf-8", msg)
+
+    private fun json(content: String) = newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", content).apply {
+        addHeader("Cache-Control", "no-store")
+    }
 
     /** Scarica (o mostra, con inline=1) un file, anche a pezzi così i video scorrono; le cartelle come zip. */
     private fun download(session: IHTTPSession, path: String): Response {
@@ -117,8 +126,6 @@ class HttpServer(
 
     /** Rinomina (name) o sposta in un'altra cartella (to). */
     private fun move(s: IHTTPSession): Response {
-        if (readOnly) return text(Response.Status.FORBIDDEN, "Sola lettura")
-        if (s.method != Method.POST) return text(Response.Status.METHOD_NOT_ALLOWED, "Usa POST")
         s.parseBody(HashMap())
         val f = resolve(param(s, "path") ?: "")
         if (f == null || !f.exists() || fs.isRoot(f)) return text(Response.Status.BAD_REQUEST, "Percorso non valido")
@@ -133,7 +140,7 @@ class HttpServer(
             Net.scan(f)
             Net.scan(File(dir, name))
             text(Response.Status.OK, "OK")
-        } catch (e: java.io.IOException) {
+        } catch (e: IOException) {
             text(Response.Status.CONFLICT, e.message ?: "Impossibile spostare")
         }
     }
@@ -153,20 +160,18 @@ class HttpServer(
      * così il telefono vede avanzamento e velocità mentre arriva e non serve una copia temporanea.
      */
     private fun put(s: IHTTPSession): Response {
-        if (readOnly) return newFixedLengthResponse(Response.Status.FORBIDDEN, "text/plain", "Sola lettura")
-        if (s.method != Method.POST && s.method != Method.PUT) return newFixedLengthResponse(Response.Status.METHOD_NOT_ALLOWED, "text/plain", "Usa POST")
         val base = resolve(param(s, "path") ?: "/")
-        if (base == null || !base.isDirectory) return newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Cartella non trovata")
+        if (base == null || !base.isDirectory) return text(Response.Status.NOT_FOUND, "Cartella non trovata")
         val dir = subDir(base, param(s, "rel") ?: "") ?: return text(Response.Status.BAD_REQUEST, "Cartella non valida")
         val name = cleanName(param(s, "name"))
-            ?: return newFixedLengthResponse(Response.Status.BAD_REQUEST, "text/plain", "Nome non valido")
-        val len = s.headers["content-length"]?.toLongOrNull() ?: return newFixedLengthResponse(Response.Status.BAD_REQUEST, "text/plain", "Dimensione mancante")
+            ?: return text(Response.Status.BAD_REQUEST, "Nome non valido")
+        val len = s.headers["content-length"]?.toLongOrNull() ?: return text(Response.Status.BAD_REQUEST, "Dimensione mancante")
         val target = uniqueFile(dir, name)
         val part = File(dir, ".${target.name}.part")
         val h = Transfers.begin(target.name, "Browser", true, s.remoteIpAddress ?: "?", len)
         try {
             val input = s.inputStream
-            java.io.FileOutputStream(part).use { out ->
+            FileOutputStream(part).use { out ->
                 val buf = ByteArray(COPY_BUFFER)
                 var left = len
                 while (left > 0) {
@@ -176,12 +181,12 @@ class HttpServer(
                     left -= r
                     h.add(r.toLong())
                 }
-                if (left > 0) throw java.io.IOException("Caricamento interrotto")
+                if (left > 0) throw IOException("Caricamento interrotto")
             }
-            if (!part.renameTo(target)) throw java.io.IOException("Impossibile salvare il file")
+            if (!part.renameTo(target)) throw IOException("Impossibile salvare il file")
             h.end(true)
             Net.scan(target)
-            return newFixedLengthResponse(Response.Status.OK, "text/plain", "OK")
+            return text(Response.Status.OK, "OK")
         } catch (e: Exception) {
             part.delete()
             h.end(false)
@@ -190,45 +195,29 @@ class HttpServer(
     }
 
     private fun mkdir(s: IHTTPSession): Response {
-        if (readOnly) return newFixedLengthResponse(Response.Status.FORBIDDEN, "text/plain", "Sola lettura")
         s.parseBody(HashMap())
         val dir = resolve(param(s, "path") ?: "/")
         val name = param(s, "name")?.trim().orEmpty()
-        if (dir == null || invalidName(name) != null) return newFixedLengthResponse(Response.Status.BAD_REQUEST, "text/plain", "Nome non valido")
-        return if (File(dir, name).mkdirs()) newFixedLengthResponse(Response.Status.OK, "text/plain", "OK")
-        else newFixedLengthResponse(Response.Status.CONFLICT, "text/plain", "Impossibile creare")
+        if (dir == null || invalidName(name) != null) return text(Response.Status.BAD_REQUEST, "Nome non valido")
+        return if (File(dir, name).mkdirs()) text(Response.Status.OK, "OK")
+        else text(Response.Status.CONFLICT, "Impossibile creare")
     }
 
     private fun delete(s: IHTTPSession): Response {
-        if (readOnly) return newFixedLengthResponse(Response.Status.FORBIDDEN, "text/plain", "Sola lettura")
         s.parseBody(HashMap())
         val f = resolve(param(s, "path") ?: "")
-        if (f == null || fs.isRoot(f)) return newFixedLengthResponse(Response.Status.BAD_REQUEST, "text/plain", "Percorso non valido")
-        val ok = try { WebFiles.deleteTree(f.toPath()); true } catch (_: java.io.IOException) { false }
+        if (f == null || fs.isRoot(f)) return text(Response.Status.BAD_REQUEST, "Percorso non valido")
+        val ok = try { WebFiles.deleteTree(f.toPath()); true } catch (_: IOException) { false }
         Net.scan(f)
-        return if (ok) newFixedLengthResponse(Response.Status.OK, "text/plain", "OK")
-        else newFixedLengthResponse(Response.Status.CONFLICT, "text/plain", "Impossibile eliminare")
+        return if (ok) text(Response.Status.OK, "OK")
+        else text(Response.Status.CONFLICT, "Impossibile eliminare")
     }
 
     /** Tutte le foto e i video sotto una cartella, per la galleria. */
     private fun photos(path: String): Response {
         val dir = resolve(path)
         if (dir == null || !dir.isDirectory) return text(Response.Status.NOT_FOUND, "Cartella non trovata")
-        val json = WebGallery.list(fs, dir, showHidden)
-        return newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", json.toString()).apply {
-            addHeader("Cache-Control", "no-store")
-        }
-    }
-
-    /** Cose e parole riconosciute nelle foto di una cartella; intanto si analizzano quelle mancanti. */
-    private fun index(path: String): Response {
-        val dir = resolve(path)
-        if (dir == null || !dir.isDirectory) return text(Response.Status.NOT_FOUND, "Cartella non trovata")
-        val left = Indexer.request(dir, keep = false)
-        val json = org.json.JSONObject().put("left", left).put("items", org.json.JSONObject(Indexer.results(dir) as Map<*, *>))
-        return newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", json.toString()).apply {
-            addHeader("Cache-Control", "no-store")
-        }
+        return json(WebGallery.list(fs, dir, showHidden).toString())
     }
 
     private fun thumb(path: String): Response {
@@ -244,16 +233,15 @@ class HttpServer(
     private fun list(path: String): Response {
         val dir = resolve(path)
         if (dir == null || !dir.isDirectory) return text(Response.Status.NOT_FOUND, "Cartella non trovata")
-        val entries = org.json.JSONArray()
+        val atRoot = fs.isRoot(dir) // solo qui compaiono le altre memorie
+        val entries = JSONArray()
         for ((name, f) in fs.list(dir, showHidden)) entries.put(
-            org.json.JSONObject().put("name", name).put("dir", f.isDirectory)
+            JSONObject().put("name", name).put("dir", f.isDirectory)
                 .put("size", if (f.isDirectory) 0L else f.length()).put("modified", f.lastModified())
-                .put("volume", f.isDirectory && fs.isRoot(f))
+                .put("volume", atRoot && f.isDirectory && fs.isRoot(f))
         )
-        val json = org.json.JSONObject().put("free", dir.usableSpace).put("readOnly", readOnly).put("entries", entries)
-        return newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", json.toString()).apply {
-            addHeader("Cache-Control", "no-store")
-        }
+        val json = JSONObject().put("free", dir.usableSpace).put("readOnly", readOnly).put("entries", entries)
+        return json(json.toString())
     }
 
     /** Nome di file arrivato dal browser: senza cartelle davanti e senza caratteri non ammessi. */

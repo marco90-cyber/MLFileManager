@@ -35,6 +35,7 @@ data class RemoteDevice(
     /** Secondo indirizzo (Tailscale), usato quando quello locale non risponde. */
     val alt: String = "",
 ) {
+    val appName: String get() = if (fmPlus) "File Manager+" else "MLFileManager"
     val key: String get() = if (manual) "man:$host:$port" else (if (fmPlus) "fm+:" else "ml:") + name
 }
 
@@ -281,7 +282,7 @@ object Discovery {
                     if (host != null && !(fm.not() && info.serviceName == ownName)) {
                         val d = RemoteDevice(info.serviceName, host, info.port, fm)
                         synchronized(found) { found[d.key] = d; fromSaved.remove(d.key) }
-                        AppLog.d("Rete", "Trovato ${if (fm) "File Manager+" else "MLFileManager"}: ${d.name} ($host:${d.port})")
+                        AppLog.d("Rete", "Trovato ${d.appName}: ${d.name} ($host:${d.port})")
                         publish()
                     }
                     next()

@@ -21,15 +21,8 @@ android {
         versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
         // Solo telefoni e tablet ARM: le librerie degli archivi per PC raddoppierebbero il peso
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
-    }
-
-    // Il server per MLFoto ora è l'app MlServer; la cartella src/files resta il "flavor" del file manager.
-    flavorDimensions += "app"
-    productFlavors {
-        create("files") {
-            dimension = "app"
-            buildConfigField("String", "APK_NAME", "\"MLFileManager.apk\"")
-        }
+        // Nome dell'APK nelle Release: lo cerca il controllo degli aggiornamenti
+        buildConfigField("String", "APK_NAME", "\"MLFileManager.apk\"")
     }
 
     signingConfigs {
@@ -94,16 +87,16 @@ dependencies {
     // Accesso da browser
     implementation("org.nanohttpd:nanohttpd:2.3.1")
 
-    // File manager: anteprime, lettore video e audio, client FTP
-    "filesImplementation"("io.coil-kt:coil-compose:2.7.0")
-    "filesImplementation"("io.coil-kt:coil-video:2.7.0")
-    "filesImplementation"("androidx.media3:media3-exoplayer:1.4.1")
-    "filesImplementation"("androidx.media3:media3-datasource:1.4.1")
-    "filesImplementation"("androidx.media3:media3-ui:1.4.1")
-    "filesImplementation"("commons-net:commons-net:3.11.1")
+    // Anteprime, lettore video e audio, client FTP
+    implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("io.coil-kt:coil-video:2.7.0")
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-datasource:1.4.1")
+    implementation("androidx.media3:media3-ui:1.4.1")
+    implementation("commons-net:commons-net:3.11.1")
     // Archivi: ZIP (anche con password) e, in sola lettura, RAR, 7z, TAR
-    "filesImplementation"("net.lingala.zip4j:zip4j:2.11.5")
-    "filesImplementation"("com.github.omicronapps:7-Zip-JBinding-4Android:Release-16.02-2.03")
+    implementation("net.lingala.zip4j:zip4j:2.11.5")
+    implementation("com.github.omicronapps:7-Zip-JBinding-4Android:Release-16.02-2.03")
 
     // Serve solo per il tema XML Material3 della finestra
     implementation("com.google.android.material:material:1.12.0")

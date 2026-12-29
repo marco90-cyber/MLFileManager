@@ -1,6 +1,7 @@
 package com.marco90.mlfilemanager.data
 
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -8,6 +9,7 @@ import android.os.Environment
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import com.marco90.mlfilemanager.MainActivity
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -33,6 +35,13 @@ data class FileItem(
 enum class Kind { FOLDER, IMAGE, VIDEO, AUDIO, DOCUMENT, TEXT, ARCHIVE, APK, OTHER }
 
 val ROOT: File get() = Environment.getExternalStorageDirectory()
+
+/** La cartella Download, creata se manca. */
+fun downloadsDir(): File = File(ROOT, Environment.DIRECTORY_DOWNLOADS).apply { mkdirs() }
+
+/** true se il percorso [child] è [parent] o sta al suo interno. */
+fun isUnder(child: String, parent: String) = child == parent || child.startsWith("$parent/")
+fun isUnder(child: File, parent: File) = isUnder(child.absolutePath, parent.absolutePath)
 
 private val IMAGE = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif", "dng")
 private val VIDEO = setOf("mp4", "mkv", "webm", "avi", "mov", "3gp", "m4v", "ts", "flv", "wmv")
@@ -90,6 +99,9 @@ fun itemsLabel(n: Int) = when {
     n == 1 -> "1 elemento"
     else -> "$n elementi"
 }
+
+/** «nome» se l'elemento è uno solo, altrimenti quanti sono. */
+fun whatLabel(count: Int, first: String?) = if (count == 1) "«$first»" else itemsLabel(count)
 
 /** Nome mostrato al posto del percorso tecnico. */
 fun displayName(f: File): String = when (f.absolutePath) {
@@ -163,11 +175,8 @@ inline fun InputStream.pump(out: OutputStream, buf: ByteArray = ByteArray(COPY_B
     return total
 }
 
-/**
- * Da percorso "virtuale" (FTP / browser) a file reale dentro [root], senza poter uscire dalla radice
- * (né con "..", né con collegamenti simbolici). [rootCanon] = root.canonicalPath.
- */
-fun resolveInside(root: File, rootCanon: String, vpath: String): File? {
+/** I pezzi di un percorso "virtuale", senza vuoti e con "." e ".." già risolti. */
+fun pathParts(vpath: String): List<String> {
     val parts = ArrayList<String>()
     vpath.split('/').forEach { seg ->
         when (seg) {
@@ -176,10 +185,17 @@ fun resolveInside(root: File, rootCanon: String, vpath: String): File? {
             else -> parts += seg
         }
     }
-    val f = File(root, parts.joinToString("/"))
+    return parts
+}
+
+/**
+ * Da percorso "virtuale" (FTP / browser) a file reale dentro [root], senza poter uscire dalla radice
+ * (né con "..", né con collegamenti simbolici). [rootCanon] = root.canonicalPath.
+ */
+fun resolveInside(root: File, rootCanon: String, vpath: String): File? {
+    val f = File(root, pathParts(vpath).joinToString("/"))
     return try {
-        val c = f.canonicalPath
-        if (c == rootCanon || c.startsWith("$rootCanon/")) f else null
+        f.takeIf { isUnder(it.canonicalPath, rootCanon) }
     } catch (_: IOException) { null }
 }
 
@@ -204,7 +220,7 @@ fun openExternal(ctx: Context, f: File, chooser: Boolean = true) {
         ctx.startActivity(
             if (chooser) Intent.createChooser(i, "Apri con").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 // MLFileManager ora compare in "Apri con": non lo riproponiamo a se stesso.
-                .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(android.content.ComponentName(ctx.packageName, "com.marco90.mlfilemanager.MainActivity")))
+                .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(ctx, MainActivity::class.java)))
             else i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
     } catch (_: ActivityNotFoundException) {

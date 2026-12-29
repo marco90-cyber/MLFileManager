@@ -3,7 +3,6 @@ package com.marco90.mlfilemanager.net
 
 import android.graphics.Bitmap
 import android.media.ThumbnailUtils
-import android.os.Build
 import android.util.LruCache
 import android.util.Size
 import org.json.JSONArray
@@ -51,7 +50,6 @@ object WebGallery {
 
     /** Miniatura JPEG, o null se il file non si legge. */
     fun thumbnail(f: File): ByteArray? {
-        if (Build.VERSION.SDK_INT < 29) return null
         val key = "${f.path}|${f.length()}|${f.lastModified()}"
         cache.get(key)?.let { return it }
         slots.acquire()

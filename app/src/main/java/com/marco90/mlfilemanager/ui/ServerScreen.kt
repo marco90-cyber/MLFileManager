@@ -3,8 +3,12 @@ package com.marco90.mlfilemanager.ui
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,6 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,24 +33,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -74,13 +74,14 @@ import com.marco.mltheme.MLGroup
 import com.marco.mltheme.MLSwitchRow
 import com.marco90.mlfilemanager.data.AppSettings
 import com.marco90.mlfilemanager.net.Net
+import com.marco90.mlfilemanager.net.Tailscale
 import com.marco90.mlfilemanager.net.start
 import com.marco90.mlfilemanager.net.stop
-import com.marco90.mlfilemanager.net.Tailscale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
-fun ServerScreen(onBack: (() -> Unit)? = null, onSettings: (() -> Unit)? = null) {
+fun ServerScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
     val s = AppSettings.get(ctx)
     val cs = MaterialTheme.colorScheme
@@ -99,14 +100,7 @@ fun ServerScreen(onBack: (() -> Unit)? = null, onSettings: (() -> Unit)? = null)
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") }
-            Text(
-                if (onBack != null) "Accesso da rete" else "MLFileManager", style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f).padding(start = if (onBack != null) 0.dp else 16.dp)
-            )
-            if (onSettings != null) IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Impostazioni") }
-        }
+        ScreenBar("Accesso da rete", onBack)
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -134,9 +128,9 @@ fun ServerScreen(onBack: (() -> Unit)? = null, onSettings: (() -> Unit)? = null)
                     }
                     Button(
                         onClick = { if (st.running) Net.stop(ctx) else start() },
-                        colors = if (st.running) androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError)
-                        else androidx.compose.material3.ButtonDefaults.buttonColors(),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+                        colors = if (st.running) ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError)
+                        else ButtonDefaults.buttonColors(),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
                         modifier = Modifier.height(44.dp)
                     ) {
                         Icon(if (st.running) Icons.Outlined.Stop else Icons.Outlined.PlayArrow, null, modifier = Modifier.size(20.dp))
@@ -146,15 +140,15 @@ fun ServerScreen(onBack: (() -> Unit)? = null, onSettings: (() -> Unit)? = null)
                 if (st.running) {
                     st.ftpUrl?.let { Address("FTP", it) }
                     st.httpUrl?.let { Address("BROWSER", it) }
-                    // Indirizzo del tethering USB: segue il cavo anche se si collega a servizio già avviato.
                     // Fuori casa: questi funzionano da ogni dispositivo con lo stesso account Tailscale
                     tailscale?.let { ip ->
-                        st.ftpUrl?.let { Address("TAILSCALE FTP", "ftp://$ip:${it.substringAfterLast(':')}") }
-                        st.httpUrl?.let { Address("TAILSCALE WEB", "http://$ip:${it.substringAfterLast(':')}") }
+                        st.ftpAt(ip)?.let { Address("TAILSCALE FTP", it) }
+                        st.httpAt(ip)?.let { Address("TAILSCALE WEB", it) }
                     }
+                    // Tethering USB: segue il cavo anche se si collega a servizio già avviato
                     usb?.let { ip ->
-                        st.ftpUrl?.let { Address("USB FTP", "ftp://$ip:${it.substringAfterLast(':')}") }
-                        st.httpUrl?.let { Address("USB WEB", "http://$ip:${it.substringAfterLast(':')}") }
+                        st.ftpAt(ip)?.let { Address("USB FTP", it) }
+                        st.httpAt(ip)?.let { Address("USB WEB", it) }
                     }
                     Credential("Nome utente", st.user)
                     Credential("Password", st.password)
@@ -196,14 +190,14 @@ fun ServerScreen(onBack: (() -> Unit)? = null, onSettings: (() -> Unit)? = null)
             MLGroup("Server sempre attivo") {
                 MLSwitchRow("Riavvia all'accensione", "Se era acceso, riparte da solo", s.netAutoStart, icon = Icons.Outlined.Devices) { s.netAutoStart = it }
             }
-            val power = remember { ctx.getSystemService(android.os.PowerManager::class.java) }
+            val power = remember { ctx.getSystemService(PowerManager::class.java) }
             val exempt = remember(tick) { power.isIgnoringBatteryOptimizations(ctx.packageName) }
             if (!exempt) Button(
                 onClick = {
                     try {
-                        ctx.startActivity(android.content.Intent(
-                            android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                            android.net.Uri.parse("package:" + ctx.packageName)
+                        ctx.startActivity(Intent(
+                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:" + ctx.packageName)
                         ))
                     } catch (_: Exception) { }
                 },
@@ -214,7 +208,6 @@ fun ServerScreen(onBack: (() -> Unit)? = null, onSettings: (() -> Unit)? = null)
                 style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
-
         }
     }
 }

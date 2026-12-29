@@ -117,6 +117,7 @@ class FtpServer(
                 "NOOP" -> { reply("200 OK"); return true }
             }
             if (!authed) { reply("530 Please login with USER and PASS"); return true }
+            if (readOnly && cmd in WRITES) { rest = 0; reply("550 Permission denied (read-only)"); return true }
             when (cmd) {
                 "PWD", "XPWD" -> reply("257 \"${cwd.replace("\"", "\"\"")}\"")
                 "CWD", "XCWD" -> {
@@ -161,7 +162,8 @@ class FtpServer(
                     reply("200 OK")
                 }
                 "LIST", "NLST", "MLSD" -> {
-                    val path = arg.split(' ').filterNot { it.startsWith("-") }.joinToString(" ")
+                    // Solo le opzioni in testa ("LIST -la /Musica"): un trattino nel nome ("Foto - 2024") va tenuto
+                    val path = arg.replace(LIST_OPTIONS, "")
                     val dir = if (path.isBlank()) resolve(".") else resolve(path)
                     if (dir == null || !dir.exists()) { reply("550 File not found"); return true }
                     val files = if (dir.isDirectory) fs.list(dir, showHidden) else listOf(dir.name to dir)
@@ -194,7 +196,6 @@ class FtpServer(
                     if (f != null && f.exists()) reply("213 ${stamp(f.lastModified())}") else reply("550 File not found")
                 }
                 "MFMT" -> {
-                    if (readOnly) { reply("550 Permission denied (read-only)"); return true }
                     val time = arg.substringBefore(' ')
                     val f = resolve(arg.substringAfter(' '))
                     val ms = try { stampFmt.get()!!.parse(time)?.time } catch (_: Exception) { null }
@@ -203,25 +204,28 @@ class FtpServer(
                 }
                 "REST" -> { rest = arg.toLongOrNull() ?: 0L; reply("350 Restart position accepted ($rest)") }
                 "RETR" -> {
+                    // REST vale solo per il comando subito dopo, anche se non riesce
+                    val offset = rest
+                    rest = 0
                     val f = resolve(arg)
                     if (f == null || !f.isFile) { reply("550 Failed to open file"); return true }
                     reply("150 Opening data connection for ${f.name}")
                     val data = openData() ?: run { reply("425 Can't open data connection"); return true }
-                    val h = Transfers.begin(f.name, "FTP", false, ctrl.inetAddress?.hostAddress ?: "?", (f.length() - rest).coerceAtLeast(0))
+                    val h = Transfers.begin(f.name, "FTP", false, ctrl.inetAddress?.hostAddress ?: "?", (f.length() - offset).coerceAtLeast(0))
                     try {
                         data.use { s ->
                             FileInputStream(f).use { input ->
-                                if (rest > 0) input.skip(rest)
+                                if (offset > 0) input.channel.position(offset)
                                 input.copyTo(Transfers.CountingOutput(s.getOutputStream(), h), COPY_BUFFER)
                             }
                         }
                         h.end(true)
                         reply("226 Transfer complete")
                     } catch (e: IOException) { h.end(false); reply("426 Connection closed; transfer aborted") }
-                    rest = 0
                 }
                 "STOR", "APPE" -> {
-                    if (readOnly) { reply("550 Permission denied (read-only)"); return true }
+                    val offset = rest
+                    rest = 0
                     val f = resolve(arg) ?: run { reply("550 Invalid path"); return true }
                     reply("150 Ok to send data")
                     val data = openData() ?: run { reply("425 Can't open data connection"); return true }
@@ -230,9 +234,9 @@ class FtpServer(
                     try {
                         data.use { sock ->
                             val input = Transfers.CountingInput(sock.getInputStream(), h, -1)
-                            if (rest > 0 && cmd == "STOR") {
+                            if (offset > 0 && cmd == "STOR") {
                                 RandomAccessFile(f, "rw").use { raf ->
-                                    raf.seek(rest)
+                                    raf.seek(offset)
                                     val buf = ByteArray(COPY_BUFFER)
                                     while (true) { val r = input.read(buf); if (r < 0) break; raf.write(buf, 0, r) }
                                 }
@@ -244,25 +248,20 @@ class FtpServer(
                         Net.scan(f)
                         reply("226 Transfer complete")
                     } catch (e: IOException) { h.end(false); reply("426 Connection closed; transfer aborted") }
-                    rest = 0
                 }
                 "DELE" -> {
-                    if (readOnly) { reply("550 Permission denied (read-only)"); return true }
                     val f = resolve(arg)
                     if (f != null && f.isFile && f.delete()) { Net.scan(f); reply("250 Delete operation successful") } else reply("550 Delete operation failed")
                 }
                 "MKD", "XMKD" -> {
-                    if (readOnly) { reply("550 Permission denied (read-only)"); return true }
                     val f = resolve(arg)
                     if (f != null && f.mkdirs()) reply("257 \"${virtual(f)}\" created") else reply("550 Create directory operation failed")
                 }
                 "RMD", "XRMD" -> {
-                    if (readOnly) { reply("550 Permission denied (read-only)"); return true }
                     val f = resolve(arg)
                     if (f != null && f.isDirectory && !fs.isRoot(f) && f.deleteRecursively()) { Net.scan(f); reply("250 Remove directory operation successful") } else reply("550 Delete operation failed")
                 }
                 "RNFR" -> {
-                    if (readOnly) { reply("550 Permission denied (read-only)"); return true }
                     val f = resolve(arg)
                     if (f != null && f.exists() && !fs.isRoot(f)) { renameFrom = f; reply("350 Ready for RNTO") } else reply("550 File not found")
                 }
@@ -274,13 +273,6 @@ class FtpServer(
                 }
                 "ABOR" -> reply("226 OK")
                 "SITE" -> {
-                    // SITE INDEX <cartella>: analizza le foto per la ricerca (lo usa MLFoto); risponde quante mancano
-                    if (Indexer.AVAILABLE && arg.startsWith("INDEX ", ignoreCase = true)) {
-                        val dir = resolve(arg.substringAfter(' '))
-                        if (dir != null && dir.isDirectory) reply("200 ${Indexer.request(dir, keep = true)}")
-                        else reply("550 Folder not found")
-                        return true
-                    }
                     // SITE RMEMPTY <cartella>: toglie solo una cartella vuota (spostamenti senza perdere file nascosti)
                     if (arg.startsWith("RMEMPTY ", ignoreCase = true)) {
                         val dir = resolve(arg.substringAfter(' '))
@@ -341,15 +333,26 @@ class FtpServer(
 
     private fun stamp(ms: Long): String = stampFmt.get()!!.format(Date(ms))
 
-    private fun facts(f: File): String =
-        "type=${if (f.isDirectory) "dir" else "file"};size=${if (f.isDirectory) 0 else f.length()};modify=${stamp(f.lastModified())};"
+    private fun facts(f: File): String {
+        val dir = f.isDirectory
+        return "type=${if (dir) "dir" else "file"};size=${if (dir) 0 else f.length()};modify=${stamp(f.lastModified())};"
+    }
 
     private fun lsLine(name: String, f: File): String {
-        val perm = if (f.isDirectory) "drwxr-xr-x" else "-rw-r--r--"
+        val dir = f.isDirectory
+        val modified = f.lastModified()
+        val perm = if (dir) "drwxr-xr-x" else "-rw-r--r--"
         val sixMonths = 180L * 24 * 3600 * 1000
-        val recent = System.currentTimeMillis() - f.lastModified() < sixMonths
-        val date = (if (recent) lsRecentFmt else lsOldFmt).get()!!.format(Date(f.lastModified()))
-        val size = if (f.isDirectory) 4096 else f.length()
+        val recent = System.currentTimeMillis() - modified < sixMonths
+        val date = (if (recent) lsRecentFmt else lsOldFmt).get()!!.format(Date(modified))
+        val size = if (dir) 4096 else f.length()
         return String.format(Locale.US, "%s 1 ml ml %13d %s %s", perm, size, date, name)
+    }
+
+    private companion object {
+        /** Comandi che modificano i file: rifiutati in sola lettura. */
+        val WRITES = setOf("MFMT", "STOR", "APPE", "DELE", "MKD", "XMKD", "RMD", "XRMD", "RNFR", "RNTO")
+        /** Opzioni in stile "ls" prima del percorso. */
+        val LIST_OPTIONS = Regex("^(-[A-Za-z]+(\\s+|$))+")
     }
 }

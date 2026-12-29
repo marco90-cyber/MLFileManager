@@ -15,31 +15,22 @@
 <style>
 /* Design tokens. Colour tokens come from the active theme (see Themes below); the rest follow the Customize panel. */
 :root {
-  --fscale: 1; --fs: var(--fscale); --lh: 1.5; --hw: 650; --pad: 24px; --gap: 16px; --row-h: 68px;
-  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px;
-  --text-xs: calc(12px * var(--fs)); --text-sm: calc(13px * var(--fs)); --text-base: calc(14px * var(--fs)); --text-lg: calc(16px * var(--fs)); --text-xl: calc(20px * var(--fs)); --text-2xl: calc(28px * var(--fs)); --text-3xl: calc(32px * var(--fs));
+  --fscale: 1; --fs: var(--fscale); --lh: 1.5;
   --ff-system: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --ff-humanist: Seravek, "Gill Sans Nova", "Gill Sans", Ubuntu, Calibri, "Segoe UI", "DejaVu Sans", sans-serif;
-  --ff-geometric: Avenir, "Avenir Next", Montserrat, "Century Gothic", "URW Gothic", "Segoe UI", system-ui, sans-serif;
-  --ff-rounded: ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", Nunito, Quicksand, "Varela Round", system-ui, sans-serif;
-  --ff-serif: Charter, "Bitstream Charter", "Iowan Old Style", "Sitka Text", Cambria, Georgia, serif;
-  --ff-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
-  --font-sans: var(--ff-system); --font-head: var(--font-sans); --font-mono: var(--ff-mono);
-  --duration-fast: 120ms; --duration-normal: 200ms; --radius-lg: 16px; --r: 12px; --r-sm: 8px; --ease: cubic-bezier(.2,.7,.3,1);
+  --font-sans: var(--ff-system);
+  --radius-lg: 16px; --r: 12px; --r-sm: 8px; --ease: cubic-bezier(.2,.7,.3,1);
 }
 :root, [data-skin] {
   --hover: color-mix(in srgb, var(--text) 8%, var(--surface));
   --accent-2: color-mix(in srgb, var(--accent) 80%, var(--text));
   --accent-soft: color-mix(in srgb, var(--accent) 14%, var(--surface));
-  --ok-soft: color-mix(in srgb, var(--ok) 12%, var(--surface)); --warn-soft: color-mix(in srgb, var(--warn) 12%, var(--surface)); --bad-soft: color-mix(in srgb, var(--bad) 12%, var(--surface));
   --k-video-bg: color-mix(in srgb, var(--k-video) 14%, var(--surface)); --k-image-bg: color-mix(in srgb, var(--k-image) 14%, var(--surface));
   --k-audio-bg: color-mix(in srgb, var(--k-audio) 14%, var(--surface)); --k-archive-bg: color-mix(in srgb, var(--k-archive) 14%, var(--surface));
-  --chart-1: var(--accent); --chart-2: var(--ok); --chart-3: var(--warn); --chart-4: var(--bad);
 }
-:root, [data-skin="homedroid-light"] { color-scheme: light; --bg: #f6f7f9; --surface: #ffffff; --surface-2: #fafbfc; --line: #e3e6eb; --line-2: #7d879a; --text: #15171c; --text-2: #4b5261; --muted: #596375; --accent: #4f46e5; --on-accent: #ffffff; --ok: #137035; --warn: #a84b08; --bad: #c62828; --on-danger: #ffffff; --code: #f1f3f6; --term-bg: #16181d; --term-fg: #e8eaf0; }
-[data-skin="homedroid-dark"] { color-scheme: dark; --bg: #101114; --surface: #18191e; --surface-2: #1e2026; --line: #30333d; --line-2: #6b7485; --text: #f0f1f5; --text-2: #b4bac6; --muted: #a0a8b8; --accent: #a6a2ff; --on-accent: #0a0d14; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --on-danger: #101114; --code: #10131a; --term-bg: #101114; --term-fg: #f0f1f5; }
-:root, [data-skin="homedroid-light"], [data-skin="paper"], [data-skin="solar"], [data-skin="contrast-light"], [data-skin="lavender"], [data-skin="el-capitane"] { --shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.06); --pop: 0 12px 32px rgba(16,24,40,.16); --k-video: #7c3aed; --k-image: #137035; --k-audio: #8c5300; --k-archive: #b3261e; }
-[data-skin="homedroid-dark"], [data-skin="oled"], [data-skin="midnight"], [data-skin="forest"], [data-skin="ember"], [data-skin="nordic"], [data-skin="contrast-dark"], [data-skin="terminal"], [data-skin="el-capitane-dark"] { --shadow: none; --pop: 0 12px 32px rgba(0,0,0,.5); --k-video: #a78bfa; --k-image: #4ade80; --k-audio: #fbbf24; --k-archive: #f87171; }
+:root, [data-skin="homedroid-light"] { color-scheme: light; --bg: #f6f7f9; --surface: #ffffff; --surface-2: #fafbfc; --line: #e3e6eb; --line-2: #7d879a; --text: #15171c; --text-2: #4b5261; --muted: #596375; --accent: #4f46e5; --on-accent: #ffffff; --ok: #137035; --warn: #a84b08; --bad: #c62828; --code: #f1f3f6; }
+[data-skin="homedroid-dark"] { color-scheme: dark; --bg: #101114; --surface: #18191e; --surface-2: #1e2026; --line: #30333d; --line-2: #6b7485; --text: #f0f1f5; --text-2: #b4bac6; --muted: #a0a8b8; --accent: #a6a2ff; --on-accent: #0a0d14; --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --code: #10131a; }
+:root, [data-skin="homedroid-light"] { --shadow: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.06); --pop: 0 12px 32px rgba(16,24,40,.16); --k-video: #7c3aed; --k-image: #137035; --k-audio: #8c5300; --k-archive: #b3261e; }
+[data-skin="homedroid-dark"] { --shadow: none; --pop: 0 12px 32px rgba(0,0,0,.5); --k-video: #a78bfa; --k-image: #4ade80; --k-audio: #fbbf24; --k-archive: #f87171; }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--bg); color: var(--text); font-size: calc(14px * var(--fs)); line-height: var(--lh); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
@@ -48,28 +39,19 @@ a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 svg.i { width: 18px; height: 18px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .hidden { display: none !important; }
-/* A viewer login is read-only: the phone refuses every other request; this only hides what it would refuse. */
-html[data-role="viewer"] .nav a[data-tab]:not([data-tab="overview"]):not([data-tab="modules"]):not([data-tab="deploys"]),
-html[data-role="viewer"] .ng:not(:has(a[data-tab="overview"], a[data-tab="modules"], a[data-tab="deploys"])),
-html[data-role="viewer"] [data-nodewrap], html[data-role="viewer"] #commandOpen { display: none !important; }
 .muted { color: var(--muted); }
-.mono { font-family: var(--font-mono); font-size: calc(12.5px * var(--fs)); }
 .sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 :focus { outline-color: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
-
 main { margin: 0 auto; padding: 28px clamp(16px, 4vw, 40px) 48px; max-width: 1180px; width: 100%; }
 .page-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
 .page-head h1 { font-size: calc(22px * var(--fs)); line-height: 1.2; margin: 0; letter-spacing: -.02em; font-weight: 650; }
 .page-head .sub { color: var(--muted); font-size: calc(13px * var(--fs)); margin-top: 2px; }
 /* Building blocks */
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); min-width: 0; }
-.pad { padding: 16px; }
-.row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .grow { flex: 1; min-width: 0; }
 .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: var(--r-sm); border: 1px solid var(--line-2); background: var(--surface); color: var(--text); font-weight: 550; font-size: calc(13.5px * var(--fs)); cursor: pointer; white-space: nowrap; transition: background .12s, border-color .12s, color .12s; text-decoration: none !important; }
 .btn:hover { background: var(--hover); }
 .btn:active { transform: translateY(.5px); }
@@ -78,8 +60,6 @@ main { margin: 0 auto; padding: 28px clamp(16px, 4vw, 40px) 48px; max-width: 118
 .btn.primary:hover { background: var(--accent-2); border-color: var(--accent-2); }
 .btn.danger { color: var(--bad); }
 .btn.danger.solid { background: var(--bad); border-color: var(--bad); color: #fff; }
-.btn.warn { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
-.btn.warn:hover { background: color-mix(in srgb, var(--warn) 20%, var(--surface)); }
 .btn.ghost { border-color: transparent; background: transparent; color: var(--text-2); }
 .btn.ghost:hover { background: var(--hover); color: var(--text); }
 .btn.ghost.danger { color: var(--bad); }
@@ -88,10 +68,6 @@ main { margin: 0 auto; padding: 28px clamp(16px, 4vw, 40px) 48px; max-width: 118
 .btn.sm.icon { width: 30px; padding: 0; }
 .btn svg.i { width: 16px; height: 16px; }
 .btn .spinner { width: 14px; height: 14px; border-width: 2px; }
-.section-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; margin: 28px 0 10px; }
-.section-head h2 { margin: 0; }
-.section-head .acts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-
 input, select, textarea { width: 100%; background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r-sm); padding: 7px 10px; min-height: 36px; transition: border-color .12s, box-shadow .12s; }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 2px; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 input[type="checkbox"] { width: 16px; height: 16px; min-height: 0; accent-color: var(--accent); margin: 0; flex: none; }
@@ -102,10 +78,8 @@ label.field { display: flex; flex-direction: column; gap: 5px; font-size: calc(1
 .meter.ok > i { background: var(--ok); } .meter.warn > i { background: var(--warn); } .meter.bad > i { background: var(--bad); }
 .empty { padding: 36px 16px; text-align: center; color: var(--muted); }
 .empty svg.i { width: 28px; height: 28px; margin-bottom: 6px; opacity: .6; }
-.skeleton { background: var(--code); border-radius: var(--r-sm); min-height: 16px; animation: pulse 1.4s ease-in-out infinite; }
 .spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--line-2); border-top-color: var(--accent); animation: spin .8s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
-
 .job-head { display: flex; align-items: center; gap: 10px; padding: 12px 12px 12px 16px; }
 /* Files */
 .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
@@ -150,7 +124,6 @@ label.field { display: flex; flex-direction: column; gap: 5px; font-size: calc(1
   .ftable td { padding: 6px 8px 6px 12px; }
   .toolbar .lbl { display: none; }
 }
-
 /* Overlays */
 dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--text); padding: 0; width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 32px); box-shadow: var(--pop); }
 dialog.wide { width: min(920px, calc(100vw - 32px)); }
@@ -170,11 +143,8 @@ dialog[open] { animation: pop .14s var(--ease); }
 @media (max-width: 860px) { .toasts { bottom: calc(20px + env(safe-area-inset-bottom)); } }
 .toast { background: var(--text); color: var(--bg); padding: 9px 14px; border-radius: 10px; font-size: calc(13.5px * var(--fs)); box-shadow: var(--pop); animation: pop .14s var(--ease); max-width: calc(100vw - 32px); }
 .toast.bad { background: var(--bad); color: #fff; }
-
 .ftable th { background: var(--surface-2); padding: 12px 16px; }
 .ftable td { padding: 12px 16px; }
-.ftable tbody tr:hover { background: var(--surface-2); }
-.ftable th[data-sort] { cursor: pointer; }
 .crumbs { min-height: 56px; padding: 12px 16px; }
 .empty { padding: 48px 24px; line-height: 1.7; }
 .empty svg.i { color: var(--accent); opacity: 1; }
@@ -204,9 +174,7 @@ body.photos .files { display: none !important; }
 #view button, #view a.vbtn { border: 0; background: #0008; color: #fff; border-radius: 99px; min-width: 44px; height: 44px; padding: 0 16px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 #view .nav { position: absolute; top: 50%; margin-top: -22px; }
 #view .prev { left: 12px; } #view .next { right: 12px; }
-.brand { display: flex; align-items: center; gap: 10px; font-weight: 650; }
-footer { margin-top: 24px; }
-</style>
+footer { margin-top: 24px; }</style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -230,7 +198,7 @@ footer { margin-top: 24px; }
   <div class="page-head"><div><h1>MLFileManager</h1><div class="sub">Foto e file del telefono, da questo dispositivo.</div></div>
     <div class="tabs"><button data-act="showFiles" id="tabFiles" aria-pressed="true">File</button><button data-act="showPhotos" id="tabPhotos" aria-pressed="false">Foto</button></div></div>
   <section id="gallery" class="hidden">
-    <div class="ghead"><label class="hint" for="gRoot">Cartella</label><select id="gRoot"></select><input type="search" id="gFind" placeholder="Cerca: cane, mare, scontrino, dicembre…" style="flex:1;min-width:200px"><span class="hint" id="gCount"></span></div>
+    <div class="ghead"><label class="hint" for="gRoot">Cartella</label><select id="gRoot"></select><input type="search" id="gFind" placeholder="Cerca per nome o data: dicembre, video…" style="flex:1;min-width:200px"><span class="hint" id="gCount"></span></div>
     <div id="gList"></div>
     <div id="gMore" style="height:1px"></div>
   </section>
@@ -282,47 +250,20 @@ function toast(msg, bad = false) {
   t.className = 'toast' + (bad ? ' bad' : ''); t.textContent = msg;
   $('#toasts').append(t); setTimeout(() => t.remove(), bad ? 5000 : 2800);
 }
-/**
- * A modal with optional checkboxes and one text field; resolves {checks, value}, or null if cancelled.
- * Nested: when #modal is already open, the question opens its own transient <dialog> on
- * document.body, so the sheet underneath keeps its form, its onclose handler and its state.
- */
-function ask({title, text = '', html = '', confirm = 'OK', cancel = 'Annulla', locale = null, danger = false, checks = [], input = null}) {
-  const main = $('#modal'), nested = !!main?.open;
-  const langAttr = locale ? ` lang="${esc(locale)}" dir="${locale === 'ar' ? 'rtl' : 'ltr'}"` : '';
-  // #modal already carries aria-labelledby="modalTitle", so a nested question drops the id.
-  const markup = `<div${langAttr}>
-    <div class="dlg-head"><h3${nested ? '' : ' id="modalTitle"'}>${esc(title)}</h3></div>
+/** Una domanda, con un campo di testo se serve; dà {value}, o null se si annulla. */
+function ask({title, text = '', confirm = 'OK', danger = false, input = null}) {
+  const dlg = $('#modal'), form = $('#modalForm');
+  form.innerHTML = `<div class="dlg-head"><h3 id="modalTitle">${esc(title)}</h3></div>
     <div class="dlg-body">
-      ${text ? `<div>${esc(text)}</div>` : ''}${html}
-      ${checks.map((c, i) => `<label class="check"><input type="checkbox" name="c${i}"><span>${esc(c.label)}${c.hint ? `<br><span class="hint">${esc(c.hint)}</span>` : ''}</span></label>`).join('')}
-      ${input ? `<label class="field">${esc(input.label)}<input name="value" value="${esc(input.value || '')}" placeholder="${esc(input.placeholder || '')}" type="${input.type || 'text'}" autocomplete="off" spellcheck="false"></label>` : ''}
+      ${text ? `<div>${esc(text)}</div>` : ''}
+      ${input ? `<label class="field">${esc(input.label)}<input name="value" value="${esc(input.value || '')}" autocomplete="off" spellcheck="false"></label>` : ''}
     </div>
     <div class="dlg-foot">
       <button class="btn ${danger ? 'danger solid' : 'primary'}" value="ok">${esc(confirm)}</button>
-      <button class="btn" value="cancel" formnovalidate>${esc(cancel)}</button>
-    </div></div>`;
-  // Nested questions render in the top layer above the open sheet instead of reusing #modal.
-  let dlg, form;
-  if (nested) {
-    dlg = document.createElement('dialog');
-    dlg.setAttribute('data-ask-nested', '');
-    dlg.innerHTML = `<form method="dialog">${markup}</form>`;
-    form = dlg.firstElementChild;
-    document.body.append(dlg);
-  } else {
-    dlg = main; form = $('#modalForm');
-    form.innerHTML = markup;
-  }
+      <button class="btn" value="cancel" formnovalidate>Annulla</button>
+    </div>`;
   return new Promise(resolve => {
-    dlg.onclose = () => {
-      const result = dlg.returnValue !== 'ok' ? null : {
-        checks: checks.map((_, i) => form.elements['c' + i].checked),
-        value: input ? form.elements.value.value.trim() : '',
-      };
-      if (nested) dlg.remove();
-      resolve(result);
-    };
+    dlg.onclose = () => resolve(dlg.returnValue === 'ok' ? {value: input ? form.elements.value.value.trim() : ''} : null);
     dlg.returnValue = '';
     dlg.showModal();
     const field = form.elements.value;
@@ -354,7 +295,6 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && menuEl) { 
 addEventListener('resize', closeMenu);
 addEventListener('scroll', closeMenu, true);
 const KINDS = {video: /\.(mp4|m4v|mkv|webm|mov|avi|ts|wmv)$/i, image: /\.(jpe?g|png|gif|webp|avif|heic|bmp|svg)$/i, audio: /\.(mp3|m4a|aac|flac|ogg|opus|wav)$/i, archive: /\.(zip|tar|gz|tgz|xz|7z|rar|iso|apk)$/i};
-const OPENABLE = /\.(mp4|m4v|webm|mov|mp3|m4a|aac|flac|ogg|opus|wav|jpe?g|png|gif|webp|avif|bmp|pdf|txt|log|srt|vtt|md|json|conf|ya?ml|csv|xml)$/i;
 const kind = name => Object.keys(KINDS).find(k => KINDS[k].test(name)) || 'file';
 
 // ---- File (da Homedroid, adattato) ------------------------------------------------------
@@ -508,7 +448,7 @@ async function pollTransfers() {
 }
 
 // ---- Galleria ----------------------------------------------------------------------------
-const gallery = {all: [], every: [], index: {}, asked: false, shown: 0, open: -1, loaded: false};
+const gallery = {all: [], every: [], shown: 0, open: -1, loaded: false};
 const dayFmt = new Intl.DateTimeFormat('it', {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'});
 function tab(photos) {
   document.body.classList.toggle('photos', photos);
@@ -535,7 +475,7 @@ async function loadRoots() {
 async function loadPhotos(root) {
   $('#gCount').textContent = 'Cerco le foto…';
   $('#gList').innerHTML = '';
-  gallery.all = []; gallery.every = []; gallery.index = {}; gallery.asked = false; gallery.shown = 0;
+  gallery.all = []; gallery.every = []; gallery.shown = 0;
   $('#gFind').value = '';
   try {
     const list = await (await api('/api/photos?path=' + q(root))).json();
@@ -545,30 +485,18 @@ async function loadPhotos(root) {
     more();
   } catch (e) { $('#gCount').textContent = ''; toast(e.message, true); }
 }
-// La ricerca usa nome, data e quello che il telefono ha riconosciuto nelle foto
+// La ricerca usa nome e data
 function find() {
   const words = $('#gFind').value.toLowerCase().split(' ').filter(Boolean);
   gallery.all = !words.length ? gallery.every : gallery.every.filter(f => {
     const name = f.path.split('/').pop();
-    const all = `${name} ${dayFmt.format(f.date)} ${f.video ? 'video' : 'foto'} ${gallery.index[name + '|' + f.size] || ''}`.toLowerCase();
+    const all = `${name} ${dayFmt.format(f.date)} ${f.video ? 'video' : 'foto'}`.toLowerCase();
     return words.every(w => all.includes(w));
   });
   gallery.shown = 0; $('#gList').innerHTML = '';
-  $('#gCount').textContent = gallery.all.length + (words.length ? ' trovate' : ' tra foto e video')
-    + (gallery.left > 0 ? ` · analisi in corso, ne restano ${gallery.left}` : '');
+  $('#gCount').textContent = gallery.all.length + (words.length ? ' trovate' : ' tra foto e video');
   more();
 }
-async function askIndex(root) {
-  try {
-    const d = await (await api('/api/index?path=' + q(root))).json();
-    if ($('#gRoot').value !== root || !gallery.asked) return;
-    gallery.index = d.items; gallery.left = d.left;
-    if ($('#gFind').value && gallery.open < 0) find();
-    else $('#gCount').textContent = gallery.every.length + ' tra foto e video' + (d.left > 0 ? ` · analisi in corso, ne restano ${d.left}` : '');
-    if (d.left > 0) setTimeout(() => { if ($('#gRoot').value === root && gallery.asked) askIndex(root); }, 15000);
-  } catch (e) { toast(e.message, true); }
-}
-$('#gFind').onfocus = () => { if (!gallery.asked) { gallery.asked = true; askIndex($('#gRoot').value); } };
 let typing;
 $('#gFind').oninput = () => { clearTimeout(typing); typing = setTimeout(find, 250); };
 

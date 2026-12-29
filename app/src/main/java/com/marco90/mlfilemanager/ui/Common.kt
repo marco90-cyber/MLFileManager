@@ -1,65 +1,48 @@
 package com.marco90.mlfilemanager.ui
 
-import android.content.Context
-import android.graphics.drawable.Drawable
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Article
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.Android
-import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.FolderZip
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.InsertDriveFile
-import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.io.File
+import com.marco.mltheme.MLSwitch
 
 /** Coppia di colori (sfondo, simbolo) per chiaro e scuro. */
 data class Tone(val lightBg: Color, val lightFg: Color, val darkBg: Color, val darkFg: Color)
@@ -126,8 +109,6 @@ fun Dot(color: Color) {
     Box(Modifier.size(10.dp).clip(CircleShape).background(color))
 }
 
-fun isUnder(child: File, parent: File) = child.absolutePath == parent.absolutePath || child.absolutePath.startsWith(parent.absolutePath + "/")
-
 /** Angoli di una riga in un elenco a gruppo: 24 dp in cima e in fondo, 4 dp in mezzo. */
 fun groupShape(i: Int, size: Int) = RoundedCornerShape(
     topStart = if (i == 0) 24.dp else 4.dp, topEnd = if (i == 0) 24.dp else 4.dp,
@@ -188,5 +169,83 @@ fun PasteBar(title: String, subtitle: String, onCancel: () -> Unit, onPaste: () 
     }
 }
 
-/** "1 elemento" / "3 elementi". */
-fun countLabel(n: Int) = if (n == 1) "1 elemento" else "$n elementi"
+/** Barra in alto delle schermate: Indietro (o Chiudi), titolo, riga piccola facoltativa e azioni a destra. */
+@Composable
+fun ScreenBar(
+    title: String, onBack: () -> Unit, modifier: Modifier = Modifier, subtitle: String? = null, closing: Boolean = false,
+    style: TextStyle = MaterialTheme.typography.titleLarge, onDark: Boolean = false, actions: @Composable RowScope.() -> Unit = {},
+) {
+    val color = if (onDark) Color.White else MaterialTheme.colorScheme.onSurface
+    Row(modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        BackButton(onBack, closing, color)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!subtitle.isNullOrEmpty()) Text(
+                subtitle, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (onDark) color.copy(alpha = .7f) else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        actions()
+    }
+}
+
+@Composable
+fun BackButton(onBack: () -> Unit, closing: Boolean = false, color: Color = MaterialTheme.colorScheme.onSurface) {
+    IconButton(onClick = onBack) {
+        Icon(if (closing) Icons.Outlined.Close else Icons.AutoMirrored.Filled.ArrowBack, if (closing) "Annulla selezione" else "Indietro", tint = color)
+    }
+}
+
+/** Riga di una scheda: icona grande, titolo, spiegazione e qualcosa a destra. Sfondo e tocco si danno con [modifier]. */
+@Composable
+fun InfoRow(
+    icon: ImageVector, tone: Tone, title: String, sub: String, modifier: Modifier = Modifier,
+    titleColor: Color = MaterialTheme.colorScheme.onSurface, subLines: Int = 1, trailing: @Composable RowScope.() -> Unit = {},
+) {
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        ToneIcon(icon, tone, 44.dp, 16.dp, 24.dp)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = subLines, overflow = TextOverflow.Ellipsis)
+        }
+        trailing()
+    }
+}
+
+/** Freccia a destra: la riga apre un'altra schermata. */
+@Composable
+fun Chevron() = Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** Interruttore separato da una linea: la riga si tocca per conto suo. */
+@Composable
+fun SeparatedSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+    Box(Modifier.width(1.dp).height(32.dp).background(MaterialTheme.colorScheme.outlineVariant))
+    MLSwitch(checked = checked, onCheckedChange = onChange)
+}
+
+/** Messaggio al centro della schermata (vuoto, errore...). */
+@Composable
+fun CenterMessage(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant, action: String? = null, onAction: () -> Unit = {}) {
+    Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(text, color = color, textAlign = TextAlign.Center)
+        if (action != null) TextButton(onClick = onAction, modifier = Modifier.padding(top = 8.dp)) { Text(action) }
+    }
+}
+
+/** Domanda con un tasto che conferma e «Annulla». */
+@Composable
+fun ConfirmDialog(title: String, text: String, confirm: String, onDismiss: () -> Unit, danger: Boolean = false, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(text) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text(confirm, color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } }
+    )
+}

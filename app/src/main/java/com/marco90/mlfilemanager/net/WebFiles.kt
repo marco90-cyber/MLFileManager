@@ -8,6 +8,8 @@
  */
 package com.marco90.mlfilemanager.net
 
+import com.marco90.mlfilemanager.data.isUnder
+import com.marco90.mlfilemanager.data.pump
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
@@ -85,13 +87,7 @@ object WebFiles {
             override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                 if (!attrs.isRegularFile || hidden(file)) return FileVisitResult.CONTINUE
                 zip.putNextEntry(ZipEntry(base.relativize(file).toString()).apply { time = attrs.lastModifiedTime().toMillis() })
-                FileInputStream(file.toFile()).use { input ->
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        zip.write(buf, 0, n)
-                    }
-                }
+                FileInputStream(file.toFile()).use { it.pump(zip, buf) }
                 zip.closeEntry()
                 return FileVisitResult.CONTINUE
             }
@@ -104,7 +100,7 @@ object WebFiles {
     /** Sposta o rinomina; tra memorie diverse (SD, USB) copia e poi elimina. */
     fun move(from: File, to: File) {
         if (to.exists()) throw IOException("${to.name} esiste già")
-        if ((to.path + "/").startsWith(from.path + "/")) throw IOException("Non puoi spostare una cartella dentro sé stessa")
+        if (isUnder(to.path, from.path)) throw IOException("Non puoi spostare una cartella dentro sé stessa")
         if (from.renameTo(to)) return
         if (from.isDirectory && to.parentFile?.canWrite() != true) throw IOException("Impossibile spostare ${from.name}")
         try {

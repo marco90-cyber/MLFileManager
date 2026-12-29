@@ -18,7 +18,17 @@ data class NetStatus(
     val password: String = "",
     val clients: Int = 0,
     val error: String? = null,
-)
+) {
+    /** Gli stessi indirizzi visti da un'altra rete (cavo USB, Tailscale). */
+    fun ftpAt(ip: String) = ftpUrl?.withHost(ip)
+    fun httpAt(ip: String) = httpUrl?.withHost(ip)
+
+    /** Gli indirizzi attivi su una riga. */
+    val urls get() = listOfNotNull(ftpUrl, httpUrl).joinToString("  ·  ")
+}
+
+/** "ftp://192.168.1.5:6235" con un altro indirizzo al posto dell'IP. */
+private fun String.withHost(ip: String) = "${substringBefore("://")}://$ip:${substringAfterLast(':')}"
 
 object Net {
     private val _status = MutableStateFlow(NetStatus())

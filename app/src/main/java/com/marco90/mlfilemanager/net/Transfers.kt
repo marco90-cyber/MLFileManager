@@ -142,15 +142,21 @@ object Transfers {
     }
 
     fun summary(it: Item, binary: Boolean = false): String {
-        val size = if (it.total > 0) "${formatSize(it.done, binary)} di ${formatSize(it.total, binary)}" else formatSize(it.done, binary)
         if (!it.active) {
+            val size = progress(it.done, it.total, 0, -1, binary)
             val avg = formatSize(it.averageSpeed, binary) + "/s"
             val secs = ((it.ended - it.started) / 1000).coerceAtLeast(0)
             return if (it.ok) "$size · media $avg · ${etaText(secs).ifEmpty { "0 s" }}" else "Interrotto · $size"
         }
-        val sp = if (it.speed > 0) " · ${formatSize(it.speed, binary)}/s" else ""
-        val eta = it.eta.takeIf { e -> e >= 0 }?.let { e -> " · ${etaText(e)} rimanenti" } ?: ""
-        return size + sp + eta
+        return progress(it.done, it.total, it.speed, it.eta, binary)
+    }
+
+    /** "3 MB di 10 MB · 2 MB/s · 4 s rimanenti", solo con le parti note. */
+    fun progress(done: Long, total: Long, speed: Long, eta: Long, binary: Boolean): String = buildString {
+        append(formatSize(done, binary))
+        if (total > 0) append(" di ").append(formatSize(total, binary))
+        if (speed > 0) append(" · ").append(formatSize(speed, binary)).append("/s")
+        if (eta >= 0) append(" · ").append(etaText(eta)).append(" rimanenti")
     }
 
     /** Elenco in JSON per la pagina web (org.json fa l'escape di virgolette, a capo e caratteri speciali). */

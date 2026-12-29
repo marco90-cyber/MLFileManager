@@ -1,27 +1,23 @@
 package com.marco90.mlfilemanager.net
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
-import android.net.wifi.WifiManager
-import android.os.Build
+import android.os.Handler
 import android.os.IBinder
-import android.os.PowerManager
+import android.os.Looper
 import androidx.core.content.ContextCompat
-import com.marco90.mlfilemanager.MainActivity
 import com.marco90.mlfilemanager.R
 import com.marco90.mlfilemanager.data.AppLog
 import com.marco90.mlfilemanager.data.AppSettings
-import com.marco90.mlfilemanager.data.formatSize
+import com.marco90.mlfilemanager.data.AwakeLocks
 import com.marco90.mlfilemanager.data.ROOT
-import java.io.File
-import java.net.Inet4Address
-import java.net.NetworkInterface
+import com.marco90.mlfilemanager.data.createQuietChannel
+import com.marco90.mlfilemanager.data.goForeground
+import com.marco90.mlfilemanager.data.openAppIntent
 
 fun Net.start(ctx: Context) {
     ContextCompat.startForegroundService(ctx, Intent(ctx, NetService::class.java).setAction(NetService.ACTION_START))
@@ -35,19 +31,17 @@ fun Net.stop(ctx: Context) {
 class NetService : Service() {
     private var ftp: FtpServer? = null
     private var http: HttpServer? = null
-    private var wifiLock: WifiManager.WifiLock? = null
-    private var wakeLock: PowerManager.WakeLock? = null
-    private var baseText = ""
-    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var locks: AwakeLocks? = null
+    private val handler = Handler(Looper.getMainLooper())
     private var lastShown = ""
     @Volatile private var ftpClients = 0
-    /** Ogni secondo aggiorna la notifica con i trasferimenti in corso. */
+    /** Aggiorna la notifica: ogni secondo durante un trasferimento, più di rado a riposo (il server può restare acceso giorni). */
     private val ticker = object : Runnable {
         override fun run() {
             if (ftp == null && http == null) return
             refresh()
             updateNotification()
-            handler.postDelayed(this, 1000)
+            handler.postDelayed(this, if (Transfers.items.value.any { it.active }) 1000 else 3000)
         }
     }
 
@@ -56,8 +50,7 @@ class NetService : Service() {
     override fun onCreate() {
         super.onCreate()
         // Il canale si crea una volta sola (prima veniva ricreato a ogni aggiornamento della notifica)
-        getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel(CHANNEL, "Accesso da rete", NotificationManager.IMPORTANCE_LOW))
+        createQuietChannel(CHANNEL, "Accesso da rete")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -69,8 +62,7 @@ class NetService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (ftp != null || http != null) return START_STICKY
-        startAll()
+        if (ftp == null && http == null) startAll()
         return START_STICKY
     }
 
@@ -80,12 +72,11 @@ class NetService : Service() {
         val clients = ftpClients + (http?.recentClients() ?: 0)
         Net.update { st ->
             st.copy(
-                ftpUrl = st.ftpUrl?.let { "ftp://$ip:${it.substringAfterLast(':')}" },
-                httpUrl = st.httpUrl?.let { "http://$ip:${it.substringAfterLast(':')}" },
+                ftpUrl = st.ftpAt(ip),
+                httpUrl = st.httpAt(ip),
                 clients = clients,
             )
         }
-        baseText = listOfNotNull(Net.status.value.ftpUrl, Net.status.value.httpUrl).joinToString("  ·  ")
     }
 
     private fun startAll() {
@@ -117,31 +108,23 @@ class NetService : Service() {
             stopSelf()
             return
         }
-        @Suppress("DEPRECATION")
-        wifiLock = (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
-            .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "MLFileManager:net").apply { acquire() }
-        wakeLock = getSystemService(PowerManager::class.java)
-            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MLFileManager:net").apply { acquire() }
+        locks = AwakeLocks(this, "net")
 
         s.netDesired = true
-        Indexer.start(this)
         AppLog.i("Rete", "Servizio avviato: ${ftpUrl ?: "FTP spento"} · ${httpUrl ?: "browser spento"}")
         if (error != null) AppLog.w("Rete", error)
-        Net.set(NetStatus(running = true, ftpUrl = ftpUrl, httpUrl = httpUrl, user = user, password = pwd, error = error))
-        baseText = listOfNotNull(ftpUrl, httpUrl).joinToString("  ·  ")
-        foreground(baseText)
+        val status = NetStatus(running = true, ftpUrl = ftpUrl, httpUrl = httpUrl, user = user, password = pwd, error = error)
+        Net.set(status)
+        foreground(status.urls)
         handler.postDelayed(ticker, 1000)
     }
 
     private fun stopAll() {
         Discovery.unregister(this)
-        Indexer.stop()
         handler.removeCallbacks(ticker)
         ftp?.stop(); ftp = null
         http?.stop(); http = null
-        try { wifiLock?.release() } catch (_: Exception) { }
-        try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) { }
-        wifiLock = null; wakeLock = null
+        locks?.release(); locks = null
         Net.set(NetStatus(running = false))
     }
 
@@ -151,14 +134,13 @@ class NetService : Service() {
     }
 
     private fun notification(title: String, text: String, progress: Int? = null, indeterminate: Boolean = false): Notification {
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, NetService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         val b = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_net)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
-            .setContentIntent(open)
+            .setContentIntent(openAppIntent())
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -167,11 +149,7 @@ class NetService : Service() {
         return b.build()
     }
 
-    private fun foreground(text: String) {
-        val n = notification("Accesso da rete attivo", text)
-        if (Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        else startForeground(ID, n)
-    }
+    private fun foreground(text: String) = goForeground(ID, notification("Accesso da rete attivo", text))
 
     private fun updateNotification() {
         val binary = AppSettings.get(this).binaryUnits
@@ -195,12 +173,7 @@ class NetService : Service() {
                 val done = known.sumOf { it.done }
                 val speed = act.sumOf { it.speed }
                 val eta = if (speed > 0 && total > 0) (total - done).coerceAtLeast(0) / speed else -1L
-                val line = buildString {
-                    append(formatSize(act.sumOf { it.done }, binary))
-                    if (total > 0) append(" di ").append(formatSize(total, binary))
-                    if (speed > 0) append(" · ").append(formatSize(speed, binary)).append("/s")
-                    if (eta >= 0) append(" · ").append(Transfers.etaText(eta)).append(" rimanenti")
-                }
+                val line = Transfers.progress(act.sumOf { it.done }, total, speed, eta, binary)
                 NotifContent(
                     "${act.size} trasferimenti in corso",
                     act.joinToString("\n") { (if (it.upload) "⬇ " else "⬆ ") + it.name } + "\n" + line,
@@ -220,8 +193,8 @@ class NetService : Service() {
         st.httpUrl?.let { add("Browser: $it") }
         Net.usbAddress()?.let { add("USB: $it") }
         Tailscale.address()?.let { ip ->
-            st.ftpUrl?.let { add("Tailscale: ftp://$ip:${it.substringAfterLast(':')}") }
-            st.httpUrl?.let { add("Tailscale: http://$ip:${it.substringAfterLast(':')}") }
+            st.ftpAt(ip)?.let { add("Tailscale: $it") }
+            st.httpAt(ip)?.let { add("Tailscale: $it") }
         }
         add("Utente: ${st.user} · Password: ${st.password}")
     }.joinToString("\n")

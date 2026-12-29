@@ -2,6 +2,7 @@ package com.marco90.mlfilemanager.data
 
 import android.content.Context
 import android.os.Environment
+import android.os.SystemClock
 import android.os.storage.StorageManager
 import android.os.storage.StorageVolume
 import java.io.File
@@ -12,7 +13,11 @@ data class Volume(val name: String, val dir: File, val primary: Boolean) {
 }
 
 object Volumes {
+    private const val CACHE_MS = 2000L
+
     private var app: Context? = null
+    private var cached: List<Volume>? = null
+    private var cachedAt = 0L
 
     /** Chiamata quando una memoria viene collegata o tolta. */
     var onChange: () -> Unit = {}
@@ -23,13 +28,24 @@ object Volumes {
         c.getSystemService(StorageManager::class.java).registerStorageVolumeCallback(c.mainExecutor, object : StorageManager.StorageVolumeCallback() {
             override fun onStateChanged(volume: StorageVolume) {
                 AppLog.i("File", "Memoria ${volume.getDescription(c)}: ${volume.state}")
+                synchronized(Volumes) { cached = null }
                 onChange()
             }
         })
     }
 
-    /** Tutte le memorie montate, quella principale per prima. */
+    /**
+     * Tutte le memorie montate, quella principale per prima. L'elenco vale un paio di secondi:
+     * gli elenchi e i server lo chiedono per ogni file, e ogni volta si interrogherebbe Android.
+     */
+    @Synchronized
     fun all(): List<Volume> {
+        val now = SystemClock.elapsedRealtime()
+        cached?.takeIf { now - cachedAt < CACHE_MS }?.let { return it }
+        return read().also { cached = it; cachedAt = now }
+    }
+
+    private fun read(): List<Volume> {
         val main = Volume("Memoria principale", ROOT, true)
         val c = app ?: return listOf(main)
         val used = HashSet<String>()
@@ -46,8 +62,8 @@ object Volumes {
     fun extras(): List<Volume> = all().filter { !it.primary }
 
     /** La memoria che contiene [f] (null se è fuori, es. cartelle di sistema). */
-    fun of(f: File): Volume? {
-        val p = f.absolutePath
-        return all().firstOrNull { p == it.dir.absolutePath || p.startsWith(it.dir.absolutePath + "/") }
-    }
+    fun of(f: File): Volume? = all().firstOrNull { isUnder(f, it.dir) }
+
+    /** [f] è la cartella di partenza di una memoria. */
+    fun isRoot(f: File): Boolean = all().any { it.dir.absolutePath == f.absolutePath }
 }
