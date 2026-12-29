@@ -345,6 +345,6 @@ private fun Messages() {
     val ctx = LocalContext.current
     val msg by FileOps.message.collectAsStateWithLifecycle()
     LaunchedEffect(msg) {
-        msg?.let { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show(); FileOps.clearMessage() }
+        msg?.let { Toast.makeText(ctx, it, if (it.length > 60) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show(); FileOps.clearMessage() }
     }
 }

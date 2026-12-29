@@ -59,6 +59,9 @@ internal fun loginFrom(o: JSONObject) = if (o.has("user")) RemoteLogin(o.getStri
 /** Password sbagliata: inutile aspettare o riprovare. */
 class LoginException(message: String) : IOException(message)
 
+/** Il server è in sola lettura: inutile riprovare finché non si cambia l'opzione là. */
+class ReadOnlyException(name: String) : IOException("$name è in sola lettura: arresta il servizio sul server, spegni «Sola lettura» e riavvialo")
+
 data class RemoteItem(val name: String, val path: String, val isDir: Boolean, val size: Long, val modified: Long)
 
 /** Elementi copiati da un altro dispositivo, da incollare in una cartella del telefono. */
@@ -203,6 +206,13 @@ object RemoteFtp {
         try { if (c.isConnected) c.disconnect() } catch (_: Exception) { }
     }
 
+    /** L'errore per un comando appena rifiutato: dice se il server è in sola lettura, altrimenti [text] e la risposta del server. */
+    fun refused(c: FTPClient, text: String, name: String = "Il server"): IOException {
+        val answer = c.replyString.orEmpty().trim()
+        return if (c.replyCode == 550 && "read-only" in answer) ReadOnlyException(name)
+        else IOException(if (answer.isEmpty()) text else "$text ($answer)")
+    }
+
     fun list(c: FTPClient, path: String): List<RemoteItem> {
         val files = c.listFiles(path) ?: throw IOException("Impossibile leggere la cartella")
         if (!FTPReply.isPositiveCompletion(c.replyCode) && files.isEmpty() && c.replyCode >= 400) throw IOException("Impossibile leggere la cartella (${c.replyCode})")
@@ -219,7 +229,7 @@ object RemoteFtp {
     fun delete(c: FTPClient, item: RemoteItem) {
         if (item.isDir) list(c, item.path).forEach { delete(c, it) }
         val ok = if (item.isDir) c.removeDirectory(item.path) else c.deleteFile(item.path)
-        if (!ok) throw IOException("Impossibile eliminare ${item.name}")
+        if (!ok) throw refused(c, "Impossibile eliminare ${item.name}")
     }
 
     fun join(dir: String, name: String) = if (dir.endsWith("/")) dir + name else "$dir/$name"
@@ -245,8 +255,8 @@ class RemoteSession(val device: RemoteDevice, val login: RemoteLogin) {
     }
 
     suspend fun list(path: String) = use { RemoteFtp.list(it, path) }
-    suspend fun mkdir(path: String) = use { if (!it.makeDirectory(path)) throw IOException("Impossibile creare la cartella") }
-    suspend fun rename(from: String, to: String) = use { if (!it.rename(from, to)) throw IOException("Impossibile rinominare") }
+    suspend fun mkdir(path: String) = use { if (!it.makeDirectory(path)) throw RemoteFtp.refused(it, "Impossibile creare la cartella") }
+    suspend fun rename(from: String, to: String) = use { if (!it.rename(from, to)) throw RemoteFtp.refused(it, "Impossibile rinominare") }
     suspend fun delete(items: List<RemoteItem>) = use { c -> items.forEach { RemoteFtp.delete(c, it) } }
 
     /** Scarica un file intero in [target] (usato per le foto da sfogliare). */
@@ -262,7 +272,7 @@ class RemoteSession(val device: RemoteDevice, val login: RemoteLogin) {
     suspend fun replaceFile(local: File, path: String) = use { c ->
         val temp = "$path.mlpart"
         val ok = FileInputStream(local).use { c.storeFile(temp, it) }
-        if (!ok) throw IOException("Il server non accetta il file")
+        if (!ok) throw RemoteFtp.refused(c, "Il server non accetta il file")
         if (!c.rename(temp, path)) {
             c.deleteFile(path)
             if (!c.rename(temp, path)) throw IOException("Il file è rimasto sul server come ${temp.substringAfterLast('/')}")
@@ -366,6 +376,8 @@ object RemoteOps {
             conn.stopSearch()
             try {
                 return block(c)
+            } catch (e: ReadOnlyException) {
+                throw e
             } catch (e: IOException) {
                 conn.drop()
                 if (mark() > best) { best = mark(); fails = 0 }
@@ -602,7 +614,7 @@ object RemoteOps {
                     c.restartOffset = offset
                     val os = c.storeFileStream(remote) ?: run {
                         noResume = offset > 0 // server senza ripresa: il prossimo tentativo riparte da capo
-                        throw IOException("${conn.d.name} non accetta il file ${f.name}")
+                        throw RemoteFtp.refused(c, "${conn.d.name} non accetta il file ${f.name}", conn.d.name)
                     }
                     if (!started) { Pending.note(id, "S $remote"); started = true }
                     watched(job, os) { alive ->
