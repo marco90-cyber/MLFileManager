@@ -19,6 +19,21 @@ Gestore di file per Android delle **MLapps**, ispirato a File Manager+, in stile
 
 Il server per MLFoto (prima `MLFotoServer.apk`) ora è in [MlServer](https://github.com/marco90-cyber/MlServer).
 
+## Orologi Wear OS
+
+`MLFileManager-Wear.apk` è la versione per l'orologio: riceve file dal telefono e dal PC (l'app del telefono lo trova
+da sola in Dispositivi, oppure si apre l'indirizzo nel browser), sfoglia la memoria e installa APK e quadranti.
+
+Wear OS non ha una schermata per concedere questi due permessi: si danno una volta sola con ADB.
+
+```
+adb install MLFileManager-Wear.apk
+adb shell appops set --uid com.marco90.mlfilemanager.wear MANAGE_EXTERNAL_STORAGE allow
+adb shell appops set com.marco90.mlfilemanager.wear REQUEST_INSTALL_PACKAGES allow
+```
+
+Senza il primo l'app usa solo la propria cartella: ricevere e installare funziona lo stesso.
+
 ## Requisiti
 
 Android 12 o successivo, con il permesso **Accesso a tutti i file**.

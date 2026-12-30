@@ -17,3 +17,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "MLFileManager"
 include(":app")
+include(":wear")
