@@ -11,7 +11,7 @@ val codiceCondiviso = tasks.register<Sync>("codiceCondiviso") {
         val base = "com/marco90/mlfilemanager"
         include("$base/AppUpdate.kt")
         include(listOf("AppLog", "AppSettings", "Files", "ServiceCommon", "Volumes").map { "$base/data/$it.kt" })
-        include(listOf("Discovery", "FtpServer", "HttpServer", "Net", "ShareFs", "Transfers", "WebFiles", "WebGallery").map { "$base/net/$it.kt" })
+        include(listOf("Discovery", "FtpServer", "HttpServer", "Net", "ShareFs", "Tailscale", "Transfers", "WebFiles", "WebGallery").map { "$base/net/$it.kt" })
     }
     into(condiviso)
 }
