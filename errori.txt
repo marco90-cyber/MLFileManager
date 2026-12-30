@@ -1,0 +1,6 @@
+92:e: file:///home/runner/work/MLFileManager/MLFileManager/wear/build/condiviso/com/marco90/mlfilemanager/net/FtpServer.kt:283:78 Unresolved reference 'Tailscale'.
+94:> Task :wear:compileReleaseKotlin FAILED
+112:* What went wrong:
+113:Execution failed for task ':wear:compileReleaseKotlin'.
+123:org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':wear:compileReleaseKotlin'.
+317:BUILD FAILED in 42s
